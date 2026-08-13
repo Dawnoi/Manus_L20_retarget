@@ -120,11 +120,23 @@ class ManusL20MujocoSim(Node):
             self._l20_target_segment_lengths,
             self._l20_target_segment_directions,
         ) = self._l20_target_segment_geometry()
+        self._l20_thumb_chain_segment_vectors: Optional[np.ndarray]
+        self._l20_thumb_chain_segment_lengths: Optional[np.ndarray]
+        try:
+            (
+                self._l20_thumb_chain_segment_vectors,
+                self._l20_thumb_chain_segment_lengths,
+            ) = self._l20_thumb_chain_geometry()
+        except ValueError as exc:
+            self._l20_thumb_chain_segment_vectors = None
+            self._l20_thumb_chain_segment_lengths = None
+            self.get_logger().warn(f"L20 extended thumb target overlay unavailable: {exc}")
         self._latest_keypoints: Optional[np.ndarray] = None
         self._latest_native_manus_keypoints: Optional[np.ndarray] = None
         self._overlay_native_manus_keypoints: Optional[np.ndarray] = None
         self._overlay_keypoints: Optional[np.ndarray] = None
         self._overlay_scaled_keypoints: Optional[np.ndarray] = None
+        self._overlay_scaled_thumb_keypoints: Optional[np.ndarray] = None
         self._overlay_robot_keypoints: Optional[np.ndarray] = None
         self._last_error_log_time = 0.0
 
@@ -176,6 +188,9 @@ class ManusL20MujocoSim(Node):
         try:
             overlay_keypoints = self._retargeter.transform_keypoints(keypoints)
             overlay_scaled_keypoints = self._full_hand_target_keypoints(overlay_keypoints)
+            overlay_scaled_thumb_keypoints = self._full_thumb_target_keypoints(
+                overlay_keypoints
+            )
             # Drive the MuJoCo L20 with the same L20-length target skeleton
             # that is drawn as the cyan overlay.
             qpos = self._retargeter.optimizer.solve(overlay_scaled_keypoints)
@@ -185,6 +200,7 @@ class ManusL20MujocoSim(Node):
             self._overlay_keypoints = overlay_keypoints
             self._overlay_native_manus_keypoints = native_keypoints
             self._overlay_scaled_keypoints = overlay_scaled_keypoints
+            self._overlay_scaled_thumb_keypoints = overlay_scaled_thumb_keypoints
             self._overlay_robot_keypoints = self._robot_keypoints_from_fk(qpos)
             self._publish_joint_state()
         except Exception as exc:
@@ -211,6 +227,7 @@ class ManusL20MujocoSim(Node):
                 native_manus_kp=self._overlay_native_manus_keypoints,
                 mediapipe_kp=self._overlay_keypoints,
                 scaled_kp=self._overlay_scaled_keypoints,
+                scaled_thumb_kp=self._overlay_scaled_thumb_keypoints,
                 robot_keypoints=self._overlay_robot_keypoints,
             )
 
@@ -245,6 +262,60 @@ class ManusL20MujocoSim(Node):
                 target_previous = target[to_index]
         return target
 
+    def _full_thumb_target_keypoints(
+        self,
+        keypoints: np.ndarray,
+    ) -> Optional[np.ndarray]:
+        """Return a cyan-only L20 thumb chain with roll/yaw/pitch/mcp/dip/tip points.
+
+        The optimizer still consumes the standard 21-point hand. This extended
+        chain is display-only: it exposes the real L20 thumb topology instead of
+        compressing roll/yaw/pitch into one MediaPipe-style thumb segment.
+        """
+        if (
+            self._l20_thumb_chain_segment_vectors is None
+            or self._l20_thumb_chain_segment_lengths is None
+        ):
+            return None
+
+        source = np.asarray(keypoints, dtype=np.float64)
+        vectors = self._l20_thumb_chain_segment_vectors
+        lengths = self._l20_thumb_chain_segment_lengths
+        if vectors.shape[0] < 6 or lengths.shape[0] < 6:
+            return None
+
+        target = np.empty((7, 3), dtype=np.float64)
+        target[0] = source[0]
+
+        # MANUS/Wuji provides only four thumb segments. Split the first two
+        # anatomical directions across L20's roll/yaw/pitch/mcp base chain while
+        # preserving the real L20 fixed segment lengths.
+        wrist_to_roll = self._direction_or_fallback(source[1] - source[0], 0, 0)
+        target[1] = target[0] + wrist_to_roll * lengths[0]
+
+        neutral_base_vector = vectors[1] + vectors[2] + vectors[3]
+        manus_base_vector = source[2] - source[1]
+        base_rotation = self._rotation_between_vectors(
+            neutral_base_vector,
+            manus_base_vector,
+        )
+        target[2] = target[1] + base_rotation @ vectors[1]
+        target[3] = target[2] + base_rotation @ vectors[2]
+        target[4] = target[3] + base_rotation @ vectors[3]
+
+        middle_to_distal = self._direction_or_vector_fallback(
+            source[3] - source[2],
+            vectors[4],
+        )
+        target[5] = target[4] + middle_to_distal * lengths[4]
+
+        distal_to_tip = self._direction_or_vector_fallback(
+            source[4] - source[3],
+            vectors[5],
+        )
+        target[6] = target[5] + distal_to_tip * lengths[5]
+        return target
+
     def _direction_or_fallback(
         self,
         vector: np.ndarray,
@@ -255,6 +326,62 @@ class ManusL20MujocoSim(Node):
         if norm <= 1e-8:
             return self._l20_target_segment_directions[finger_index, segment_index]
         return vector / norm
+
+    @staticmethod
+    def _direction_or_vector_fallback(
+        vector: np.ndarray,
+        fallback_vector: np.ndarray,
+    ) -> np.ndarray:
+        norm = np.linalg.norm(vector)
+        if norm > 1e-8:
+            return vector / norm
+        fallback_norm = np.linalg.norm(fallback_vector)
+        if fallback_norm <= 1e-8:
+            return np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        return fallback_vector / fallback_norm
+
+    @staticmethod
+    def _rotation_between_vectors(
+        from_vector: np.ndarray,
+        to_vector: np.ndarray,
+    ) -> np.ndarray:
+        from_norm = np.linalg.norm(from_vector)
+        to_norm = np.linalg.norm(to_vector)
+        if from_norm <= 1e-8 or to_norm <= 1e-8:
+            return np.eye(3, dtype=np.float64)
+
+        source = from_vector / from_norm
+        target = to_vector / to_norm
+        dot = float(np.clip(np.dot(source, target), -1.0, 1.0))
+        if dot > 0.999999:
+            return np.eye(3, dtype=np.float64)
+
+        if dot < -0.999999:
+            axis = np.cross(source, np.array([1.0, 0.0, 0.0], dtype=np.float64))
+            if np.linalg.norm(axis) <= 1e-8:
+                axis = np.cross(source, np.array([0.0, 1.0, 0.0], dtype=np.float64))
+            axis = axis / np.linalg.norm(axis)
+            k = np.array(
+                [
+                    [0.0, -axis[2], axis[1]],
+                    [axis[2], 0.0, -axis[0]],
+                    [-axis[1], axis[0], 0.0],
+                ],
+                dtype=np.float64,
+            )
+            return np.eye(3, dtype=np.float64) + 2.0 * (k @ k)
+
+        axis = np.cross(source, target)
+        s = np.linalg.norm(axis)
+        k = np.array(
+            [
+                [0.0, -axis[2], axis[1]],
+                [axis[2], 0.0, -axis[0]],
+                [-axis[1], axis[0], 0.0],
+            ],
+            dtype=np.float64,
+        )
+        return np.eye(3, dtype=np.float64) + k + k @ k * ((1.0 - dot) / (s * s))
 
     def _l20_target_segment_geometry(self) -> tuple[np.ndarray, np.ndarray]:
         """Return L20 wrist-to-tip segment lengths and neutral fallback directions."""
@@ -278,6 +405,74 @@ class ManusL20MujocoSim(Node):
                 lengths[finger_index, segment_index] = length
                 directions[finger_index, segment_index] = vector / length
         return lengths, directions
+
+    def _l20_thumb_chain_geometry(self) -> tuple[np.ndarray, np.ndarray]:
+        """Return neutral L20 thumb segment vectors for the full mechanical chain."""
+        robot = self._retargeter.optimizer.robot
+        neutral_qpos = np.zeros(robot.model.nq, dtype=np.float64)
+        robot.compute_forward_kinematics(neutral_qpos)
+
+        names = self._retargeter.config["optimizer"]["link_naming"]
+        prefix = names.get("prefix", "")
+        fingers = names["fingers"]
+        thumb_name = fingers[0]
+
+        link_chain = [
+            prefix + names["palm"],
+            self._first_existing_robot_link(
+                prefix,
+                "thumb_metacarpals_base1",
+                self._link_name_for_role(names, "link1", 0, thumb_name),
+            ),
+            self._first_existing_robot_link(prefix, "thumb_metacarpals_base2"),
+            self._first_existing_robot_link(prefix, "thumb_metacarpals"),
+            self._first_existing_robot_link(
+                prefix,
+                self._link_name_for_role(names, "pip", 0, thumb_name),
+                "thumb_middle",
+                "thumb_proximal",
+            ),
+            self._first_existing_robot_link(
+                prefix,
+                self._link_name_for_role(names, "dip", 0, thumb_name),
+                "thumb_distal",
+            ),
+            self._first_existing_robot_link(
+                prefix,
+                self._link_name_for_role(names, "tip", 0, thumb_name),
+                "thumb_tip",
+            ),
+        ]
+
+        points = np.empty((len(link_chain), 3), dtype=np.float64)
+        for index, link_name in enumerate(link_chain):
+            points[index] = robot.get_link_pose(robot.get_link_index(link_name))[:3, 3]
+
+        vectors = points[1:] - points[:-1]
+        lengths = np.linalg.norm(vectors, axis=1)
+        if np.any(lengths <= 1e-8):
+            raise ValueError(
+                "L20 full thumb chain contains a degenerate segment: "
+                f"links={link_chain}, lengths={lengths.tolist()}"
+            )
+        return vectors, lengths
+
+    def _first_existing_robot_link(self, prefix: str, *candidates: str) -> str:
+        robot = self._retargeter.optimizer.robot
+        seen: set[str] = set()
+        for candidate in candidates:
+            if not candidate:
+                continue
+            link_name = candidate if candidate.startswith(prefix) else prefix + candidate
+            if link_name in seen:
+                continue
+            seen.add(link_name)
+            try:
+                robot.get_link_index(link_name)
+            except Exception:
+                continue
+            return link_name
+        raise ValueError(f"none of the candidate L20 thumb links exist: {list(candidates)}")
 
     def _robot_keypoints_from_fk(self, qpos: np.ndarray) -> np.ndarray:
         """Return L20 FK landmarks in Wuji's standard 21-point layout."""
