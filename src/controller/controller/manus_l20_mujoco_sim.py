@@ -209,8 +209,9 @@ class ManusL20MujocoSim(Node):
         try:
             overlay_keypoints = self._retargeter.transform_keypoints(keypoints)
             overlay_scaled_keypoints = self._geometry.full_hand_target_keypoints(overlay_keypoints)
-            # Drive the MuJoCo L20 with the same L20-length target skeleton
-            # that is drawn as the cyan overlay.
+            # Use the L20-length skeleton only as the IK target. The cyan
+            # overlay below is generated from the solved L20 FK so it follows
+            # the model's actual joints for every finger.
             qpos = self._retargeter.optimizer.solve(overlay_scaled_keypoints)
             qpos = self._retargeter.lp_filter.next(qpos)
             self._write_mujoco_qpos(qpos)
@@ -221,7 +222,7 @@ class ManusL20MujocoSim(Node):
             overlay_scaled_thumb_keypoints = self._l20_thumb_fk_keypoints(qpos)
             self._overlay_keypoints = overlay_keypoints
             self._overlay_native_manus_keypoints = native_keypoints
-            self._overlay_scaled_keypoints = overlay_scaled_keypoints
+            self._overlay_scaled_keypoints = self._robot_keypoints_from_fk(qpos)
             self._overlay_scaled_thumb_keypoints = overlay_scaled_thumb_keypoints
             self._overlay_robot_keypoints = self._robot_keypoints_from_fk(qpos)
             self._publish_joint_state()
