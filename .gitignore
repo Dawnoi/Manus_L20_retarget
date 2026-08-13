@@ -1,0 +1,187 @@
+# ROS2
+build/
+install/
+log/
+*.bag
+*.db3
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+# Exception: keep SDK library files
+# tianji_output: fx_kine.py / fx_robot.py load from _internal/lib/ (not lib/).
+!src/output_devices/tianji_output/tianji_output/_internal/lib/*.so
+!**/ManusSDK/lib/*.so
+!src/input_devices/pico_input/prebuilt/**/*.so
+.Python
+*.egg-info/
+dist/
+*.egg
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Jupyter Notebooks
+.ipynb_checkpoints
+
+# Per-machine config files (hardware SNs / IPs etc).
+# Repo tracks `<file>.yaml.template` only. Operator copies the template
+# to `<file>.yaml`, fills real values, and the live file stays out of git.
+# Launch helpers + Scan SNs UI both read the single `<file>.yaml` path.
+# Entrypoint auto-copies template -> yaml on first container start when
+# the live file is missing, so a fresh checkout is one `docker compose up`
+# away from a working default-placeholder config.
+src/output_devices/wujihand_output/config/wujihand_ik.yaml
+src/input_devices/wuji_glove/config/wuji_glove.yaml
+src/input_devices/openvr_input/config/openvr_input.yaml
+src/input_devices/pico_input/config/pico_input.yaml
+src/camera/config/camera_config.yaml
+
+# Temporary files
+*.tmp
+*.bak
+*.log
+INTEGRATION_PLAN.md
+src/camera/config/udev/99-teleop-cameras.rules
+
+# Incomplete vendor LFS pointers present in this local snapshot.
+# Real binary objects are not available locally, so do not publish
+# their pointer files as part of this fresh repository import.
+/src/input_devices/pico_input/prebuilt/x86_64/libPXREARobotSDK.so
+/src/input_devices/pico_input/prebuilt/x86_64/xrobotoolkit_sdk.cpython-310-x86_64-linux-gnu.so
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/ConsoleDemo
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/RobotDataRecorder
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/RobotDemoQt
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_bad_any_cast_impl.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_bad_optional_access.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_bad_variant_access.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_base.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_city.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_civil_time.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_cord.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_cord_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_cordz_functions.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_cordz_handle.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_cordz_info.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_cordz_sample_token.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_crc32c.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_crc_cord_state.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_crc_cpu_detect.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_crc_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_debugging_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_demangle_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_die_if_null.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_examine_stack.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_exponential_biased.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_failure_signal_handler.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_commandlineflag.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_commandlineflag_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_config.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_marshalling.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_parse.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_private_handle_accessor.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_program_name.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_reflection.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_usage.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_flags_usage_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_graphcycles_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_hash.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_hashtablez_sampler.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_int128.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_kernel_timeout_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_leak_check.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_entry.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_flags.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_globals.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_initialize.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_internal_check_op.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_internal_conditions.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_internal_fnmatch.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_internal_format.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_internal_globals.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_internal_log_sink_set.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_internal_message.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_internal_nullguard.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_internal_proto.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_severity.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_log_sink.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_low_level_hash.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_malloc_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_periodic_sampler.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_distributions.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_internal_distribution_test_util.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_internal_platform.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_internal_pool_urbg.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_internal_randen.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_internal_randen_hwaes.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_internal_randen_hwaes_impl.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_internal_randen_slow.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_internal_seed_material.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_seed_gen_exception.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_random_seed_sequences.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_raw_hash_set.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_raw_logging_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_scoped_set_env.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_spinlock_wait.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_stacktrace.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_status.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_statusor.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_str_format_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_strerror.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_string_view.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_strings.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_strings_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_symbolize.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_synchronization.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_throw_delegate.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_time.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_time_zone.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libabsl_vlog_config_internal.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libaddress_sorting.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libcares.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libcrypto.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgpr.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgrpc++.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgrpc++_alts.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgrpc++_error_details.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgrpc++_reflection.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgrpc++_unsecure.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgrpc.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgrpc_authorization_provider.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgrpc_plugin_support.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgrpc_unsecure.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libgrpcpp_channelz.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libprotobuf-lite.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libprotobuf.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libprotoc.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libre2.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libssl.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libupb.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libutf8_range.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libutf8_validity.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/grpc/lib/libz.a
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/libxcb-cursor.so.0
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/libxcb-cursor.so.0.0.0
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/libz.so.1
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/libz.so.1.2.12
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/openssl/libcrypto.so.3
+/src/input_devices/pico_input/vendor/XRoboToolkit-PC-Service/RoboticsService/Redistributable/linux/openssl/libssl.so.3
+/src/output_devices/tianji_output/tianji_output/_internal/lib/libKine.so
+/src/output_devices/tianji_output/tianji_output/_internal/lib/libMarvinSDK.so

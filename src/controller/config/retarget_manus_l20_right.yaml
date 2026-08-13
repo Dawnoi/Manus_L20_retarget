@@ -1,0 +1,45 @@
+# MANUS -> Wuji AdaptiveOptimizerAnalytical -> LinkerHand L20 (right).
+#
+# Set L20_RIGHT_URDF to the official vendor URDF before launch, e.g.
+# export L20_RIGHT_URDF=/absolute/path/linkerhand_L20v10.1_right.urdf
+# The right model names the thumb proximal link differently from the other
+# fingers, hence the explicit five-element link lists below.
+optimizer:
+  type: AdaptiveOptimizerAnalytical
+  urdf_path: "${L20_RIGHT_URDF}"
+  use_mimic_joints: true
+  link_naming:
+    prefix: ""
+    palm: hand_base_link
+    fingers: [thumb, index, middle, ring, pinky]
+    link1: [thumb_metacarpals, index_metacarpals, middle_metacarpals, ring_metacarpals, pinky_metacarpals]
+    pip: [thumb_proximal, index_middle, middle_middle, ring_middle, pinky_middle]
+    dip: [thumb_distal, index_distal, middle_distal, ring_distal, pinky_distal]
+    tip: [thumb_tip, index_tip, middle_tip, ring_tip, pinky_tip]
+
+retarget:
+  huber_delta: 2.0
+  huber_delta_dir: 0.5
+  norm_delta: 0.04
+  w_pos: 1.0
+  w_dir: 2.0
+  w_full_hand: 1.0
+  scaling: 1.0
+  # L20 is mechanically coupled. Do not add Wuji's generic PIP/DIP loss.
+  w_couple: 0.0
+  w_hyper: 0.5
+  soft_min: 0.0
+  lp_alpha: 0.20
+  segment_scaling:
+    thumb:  [1.0, 1.0, 1.0]
+    index:  [1.0, 1.0, 1.0]
+    middle: [1.0, 1.0, 1.0]
+    ring:   [1.0, 1.0, 1.0]
+    pinky:  [1.0, 1.0, 1.0]
+  pinch_thresholds:
+    index:  {d1: 2.0, d2: 4.0}
+    middle: {d1: 2.0, d2: 4.0}
+    ring:   {d1: 2.0, d2: 4.0}
+    pinky:  {d1: 2.0, d2: 4.0}
+  # Tune after bag replay; leave the MANUS semantic mapping unchanged.
+  mediapipe_rotation: {x: 0.0, y: 0.0, z: 0.0}

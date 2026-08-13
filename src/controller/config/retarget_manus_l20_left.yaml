@@ -1,0 +1,86 @@
+# MANUS -> Wuji AdaptiveOptimizerAnalytical -> LinkerHand L20 (left).
+#
+# Set L20_LEFT_URDF to the vendor L20 compatible URDF before launch, e.g.
+# export L20_LEFT_URDF=/absolute/path/linkerhand_L20v10.1_left_wuji_compatible.urdf
+# The <mimic> tags must remain in that file: they reduce L20 to its actual
+# independent qpos space and keep the Wuji FK identical to real motion.
+optimizer:
+  type: AdaptiveOptimizerAnalytical
+  urdf_path: "${L20_LEFT_URDF}"
+  use_mimic_joints: true
+  link_naming:
+    prefix: ""
+    palm: hand_base_link
+    fingers: [thumb, index, middle, ring, pinky]
+    link1: ["thumb_metacarpals_base1", "{finger}_metacarpals", "{finger}_metacarpals", "{finger}_metacarpals", "{finger}_metacarpals"]
+    pip: ["thumb_middle", "{finger}_proximal", "{finger}_proximal", "{finger}_proximal", "{finger}_proximal"]
+    dip: ["thumb_distal", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
+    tip: "{finger}_tip"
+  # The visual/target skeleton above uses anatomical 21-point landmarks. The
+  # optimizer's soft flexion penalties need the actual L20 coupled flex links.
+  # Keep this separate so changing the cyan skeleton's displayed points does
+  # not accidentally rewire the PIP/DIP joint-index logic.
+  flex_link_naming:
+    pip: ["thumb_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
+    dip: ["thumb_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal"]
+
+retarget:
+  huber_delta: 2.0
+  huber_delta_dir: 0.5
+  norm_delta: 0.04
+  w_pos: 1.0
+  w_dir: 2.0
+  w_full_hand: 1.0
+  full_hand_origin: mcp
+  scaling: 1.0
+  w_couple: 0.0
+  w_hyper: 0.5
+  soft_min: 0.0
+  lp_alpha: 0.20
+  segment_scaling:
+    thumb:  [1.0, 1.0, 1.0]
+    index:  [1.0, 1.0, 1.0]
+    middle: [1.0, 1.0, 1.0]
+    ring:   [1.0, 1.0, 1.0]
+    pinky:  [1.0, 1.0, 1.0]
+  pinch_thresholds:
+    index:  {d1: 2.0, d2: 4.0}
+    middle: {d1: 2.0, d2: 4.0}
+    ring:   {d1: 2.0, d2: 4.0}
+    pinky:  {d1: 2.0, d2: 4.0}
+  # One uniform MANUS-to-L20 scale about the wrist. It preserves every
+  # MANUS bone-length ratio and affects all non-wrist landmarks equally.
+  mediapipe_scale: 1.0
+  # Scale only the long-finger MCP spread in the Wuji palm frame. Each long
+  # finger is translated as a rigid chain, so MCP/PIP/IP/TIP lengths stay fixed.
+  palm_width_scale: 1.0
+  # Fine tune adjacent long-finger MCP gaps after palm_width_scale.
+  # Values map to index-middle, middle-ring, ring-pinky; each whole finger
+  # chain is translated, so internal finger lengths stay fixed.
+  palm_gap_scale:
+    index_middle: 0.2
+    middle_ring: 0.2
+    ring_pinky: 0.25
+  # Additional in-plane rotation of the cyan Wuji target, in degrees.
+  # Positive values rotate counter-clockwise in the current left-palm view.
+  palm_rotation_ccw_deg: 5.0
+  # Per-finger in-plane rotation around each MCP/CMC root, degrees.
+  # Order: thumb, index, middle, ring, pinky. Positive is counter-clockwise.
+  finger_rotation_deg:
+    thumb: 0.0
+    index: 0.0
+    middle: 0.0
+    ring: 0.0
+    pinky: 0.0
+  # Rotate the whole thumb chain around the wrist, changing wrist->CMC angle.
+  # CMC/MCP/IP/TIP internal thumb shape is preserved.
+  thumb_wrist_cmc_rotation_deg: {x: 0.0, y: 0.0, z: 0.0}
+  # Scale only the wrist->thumb CMC distance. The whole thumb chain is
+  # translated along that vector, so internal thumb shape is preserved.
+  thumb_wrist_cmc_length_scale: 1.0
+  # Fixed zero-offset for the dynamic CMC->MCP angle; it does not lock motion.
+  thumb_cmc_mcp_zero_offset_deg: {x: 0.0, y: 0.0, z: 0.0}
+  # Global MANUS-to-L20 palm-frame alignment. In the left Wuji frame, X is
+  # normal to the palm: +X rotates the cyan skeleton counterclockwise in the
+  # palm view, correcting the observed clockwise offset against L20 FK.
+  mediapipe_rotation: {x: 12.05, y: 0.0, z: 0.0}
