@@ -19,11 +19,23 @@ def generate_launch_description() -> LaunchDescription:
             "linkerhand_L20v10.1_left_wuji_compatible.urdf"
         ),
     )
+    left_calibration_default = EnvironmentVariable(
+        "MANUS_LEFT_CALIBRATION",
+        default_value=(
+            "/home/huangzizhe/Manus_L20_retarget_main_ascii/src/manus_ros2/"
+            "calibration/Calibration_left.mcal"
+        ),
+    )
     return LaunchDescription([
         DeclareLaunchArgument("start_manus_publisher", default_value="true"),
         DeclareLaunchArgument("frame", default_value="body"),
         DeclareLaunchArgument("manus_layout", default_value="metaglove_pro"),
+        DeclareLaunchArgument("filter_alpha", default_value="1.0"),
         DeclareLaunchArgument("l20_left_urdf", default_value=left_urdf_default),
+        DeclareLaunchArgument(
+            "left_calibration_path",
+            default_value=left_calibration_default,
+        ),
         DeclareLaunchArgument(
             "retarget_config",
             default_value=PathJoinSubstitution(
@@ -71,6 +83,12 @@ def generate_launch_description() -> LaunchDescription:
             output="screen",
             emulate_tty=True,
             condition=IfCondition(LaunchConfiguration("start_manus_publisher")),
+            parameters=[
+                {"load_calibration": True},
+                {
+                    "left_calibration_path": LaunchConfiguration("left_calibration_path"),
+                },
+            ],
         ),
         Node(
             package="controller",
@@ -99,6 +117,7 @@ def generate_launch_description() -> LaunchDescription:
                 "--landmarks-topic", "/manus/left/mediapipe_landmarks",
                 "--frame", LaunchConfiguration("frame"),
                 "--manus-layout", LaunchConfiguration("manus_layout"),
+                "--filter-alpha", LaunchConfiguration("filter_alpha"),
             ],
         ),
     ])

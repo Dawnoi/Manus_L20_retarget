@@ -25,6 +25,10 @@ ManusDataPublisher::ManusDataPublisher() : Node("manus_data_publisher")
     m_LastLogTime = std::chrono::steady_clock::now();
     m_PublishCountMap.clear();
 
+    m_LoadCalibration = declare_parameter<bool>("load_calibration", true);
+    m_LeftCalibrationPath = declare_parameter<std::string>("left_calibration_path", "");
+    m_RightCalibrationPath = declare_parameter<std::string>("right_calibration_path", "");
+
     //Timer to publish the data 
     m_PublishTimer = create_wall_timer(std::chrono::microseconds(8333), [this] { PublishCallback(); }); // 120Hz (matches Manus glove hardware refresh rate, 1000000/120≈8333μs)
 
@@ -629,6 +633,10 @@ Side ManusDataPublisher::ErgonomicsDataTypeToSide(ErgonomicsDataType p_ErgoDataT
 /// @brief Auto-load calibration file
 bool ManusDataPublisher::LoadCalibrationFile(uint32_t p_GloveId, Side p_Side)
 {
+    if (!m_LoadCalibration) {
+        return true;
+    }
+
     // Get calibration file path from ROS2 package directory
     std::string t_PackageShareDir;
     try {
@@ -638,12 +646,17 @@ bool ManusDataPublisher::LoadCalibrationFile(uint32_t p_GloveId, Side p_Side)
         return false;
     }
 
-    // Load different calibration files for left/right hand
+    // Prefer the explicit per-side ROS parameter. The package-local files are
+    // retained only as a legacy fallback for direct publisher invocations.
     std::string t_CalibrationPath;
     if (p_Side == Side_Left) {
-        t_CalibrationPath = t_PackageShareDir + "/calibration/LeftMetaglovePro.mcal";
+        t_CalibrationPath = m_LeftCalibrationPath.empty()
+            ? t_PackageShareDir + "/calibration/LeftMetaglovePro.mcal"
+            : m_LeftCalibrationPath;
     } else if (p_Side == Side_Right) {
-        t_CalibrationPath = t_PackageShareDir + "/calibration/RightMetaglovePro.mcal";
+        t_CalibrationPath = m_RightCalibrationPath.empty()
+            ? t_PackageShareDir + "/calibration/RightMetaglovePro.mcal"
+            : m_RightCalibrationPath;
     } else {
         ClientLog::error("Invalid Side value for calibration loading: {}", static_cast<int>(p_Side));
         return false;
@@ -681,8 +694,8 @@ bool ManusDataPublisher::LoadCalibrationFile(uint32_t p_GloveId, Side p_Side)
     CoreSdk_SetGloveCalibration(p_GloveId, t_CalibrationData.data(), t_FileLength, &t_Result);
 
     if (t_Result == SetGloveCalibrationReturnCode_Success) {
-        ClientLog::print("Calibration loaded successfully for {} glove (ID: {})",
-            p_Side == Side_Left ? "Left" : "Right", p_GloveId);
+        ClientLog::print("Loaded glove calibration for {} glove (ID: {}) from {}",
+            p_Side == Side_Left ? "Left" : "Right", p_GloveId, t_CalibrationPath);
         return true;
     } else {
         ClientLog::error("Failed to load calibration for glove ID: {}, error code: {}", p_GloveId, static_cast<int>(t_Result));

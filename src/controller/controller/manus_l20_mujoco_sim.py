@@ -20,6 +20,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Float32MultiArray
 
 from .common import get_default_qos, get_package_config_path
+from .l20_geometry import L20RetargetGeometry
 from .manus_landmarks import (
     manus_raw_nodes_to_mediapipe,
     manus_raw_nodes_to_native_manus,
@@ -48,6 +49,7 @@ class ManusL20MujocoSim(Node):
         manus_transform: str,
         distal_mode: str,
         manus_layout: str,
+        filter_alpha: float,
     ) -> None:
         super().__init__(f"manus_l20_mujoco_{side}")
         if side not in ("left", "right"):
@@ -62,6 +64,12 @@ class ManusL20MujocoSim(Node):
         self._distal_mode = distal_mode
         self._manus_layout = manus_layout
         self._retargeter = Retargeter.from_yaml(retarget_config, side)
+        if not 0.0 < filter_alpha <= 1.0:
+            raise ValueError(f"filter_alpha must be in (0, 1], got {filter_alpha}")
+        # The viewer compares each MANUS frame with the L20 pose from that same
+        # frame. Defaulting this diagnostic path to 1.0 avoids visual phase lag;
+        # the physical-hand controller retains its configured smoothing.
+        self._retargeter.lp_filter.alpha = filter_alpha
         self._model = mujoco.MjModel.from_xml_path(urdf_path)
         self._data = mujoco.MjData(self._model)
         try:
@@ -76,12 +84,11 @@ class ManusL20MujocoSim(Node):
                         "line_color": [1.0, 0.9, 0.0, 0.85],
                         "point_size": 0.0045,
                         "line_width": 0.0025,
-                        # MANUS native palm is rotated in-plane and mirrored
-                        # relative to L20. This display-only reflection keeps
-                        # the native skeleton visually comparable; IK input
-                        # remains unchanged.
-                        "rotation_xyz": [0.0, 0.0, 90.0],
-                        "mirror": [1.0, -1.0, 1.0],
+                        # Keep the diagnostic layer in the raw MANUS frame.
+                        # Alignment with L20 belongs to the retargeting path,
+                        # not this view used to validate glove calibration.
+                        "rotation_xyz": [0.0, 0.0, 0.0],
+                        "mirror": [1.0, 1.0, 1.0],
                     },
                     "mediapipe_input": {
                         # Orange is the exact Wuji palm-frame input. Keeping
@@ -120,14 +127,27 @@ class ManusL20MujocoSim(Node):
             self._l20_target_segment_lengths,
             self._l20_target_segment_directions,
         ) = self._l20_target_segment_geometry()
+        self._geometry = L20RetargetGeometry(
+            neutral_keypoints=self._robot_keypoints_from_fk(
+                np.zeros(self._retargeter.optimizer.robot.model.nq, dtype=np.float64)
+            ),
+            segment_lengths=self._l20_target_segment_lengths,
+            segment_directions=self._l20_target_segment_directions,
+        )
+        self._l20_neutral_keypoints = self._robot_keypoints_from_fk(
+            np.zeros(self._retargeter.optimizer.robot.model.nq, dtype=np.float64)
+        )
         self._l20_thumb_chain_segment_vectors: Optional[np.ndarray]
         self._l20_thumb_chain_segment_lengths: Optional[np.ndarray]
+        self._l20_thumb_chain_keypoints: Optional[np.ndarray]
         try:
             (
+                self._l20_thumb_chain_keypoints,
                 self._l20_thumb_chain_segment_vectors,
                 self._l20_thumb_chain_segment_lengths,
             ) = self._l20_thumb_chain_geometry()
         except ValueError as exc:
+            self._l20_thumb_chain_keypoints = None
             self._l20_thumb_chain_segment_vectors = None
             self._l20_thumb_chain_segment_lengths = None
             self.get_logger().warn(f"L20 extended thumb target overlay unavailable: {exc}")
@@ -152,7 +172,8 @@ class ManusL20MujocoSim(Node):
         self.create_timer(1.0 / SIMULATION_RATE_HZ, self.step)
         self.get_logger().info(
             f"MuJoCo simulation ready: side={side}, nq={self._model.nq}, "
-            f"Wuji independent_qpos={len(self._retargeter.optimizer.robot.dof_joint_names)}"
+            f"Wuji independent_qpos={len(self._retargeter.optimizer.robot.dof_joint_names)}, "
+            f"filter_alpha={filter_alpha:.2f}"
         )
 
     def _on_manus(self, msg) -> None:
@@ -187,16 +208,17 @@ class ManusL20MujocoSim(Node):
             return
         try:
             overlay_keypoints = self._retargeter.transform_keypoints(keypoints)
-            overlay_scaled_keypoints = self._full_hand_target_keypoints(overlay_keypoints)
-            overlay_scaled_thumb_keypoints = self._full_thumb_target_keypoints(
-                overlay_keypoints
-            )
+            overlay_scaled_keypoints = self._geometry.full_hand_target_keypoints(overlay_keypoints)
             # Drive the MuJoCo L20 with the same L20-length target skeleton
             # that is drawn as the cyan overlay.
             qpos = self._retargeter.optimizer.solve(overlay_scaled_keypoints)
             qpos = self._retargeter.lp_filter.next(qpos)
             self._write_mujoco_qpos(qpos)
             mujoco.mj_forward(self._model, self._data)
+            # The extended cyan thumb is a diagnostic overlay of the actual
+            # solved L20 mechanism. Read its current FK after mimic joints have
+            # been applied, so every cyan point coincides with the L20 model.
+            overlay_scaled_thumb_keypoints = self._l20_thumb_fk_keypoints(qpos)
             self._overlay_keypoints = overlay_keypoints
             self._overlay_native_manus_keypoints = native_keypoints
             self._overlay_scaled_keypoints = overlay_scaled_keypoints
@@ -240,11 +262,9 @@ class ManusL20MujocoSim(Node):
         target = source.copy()
         for finger_index in range(5):
             start = 1 + 4 * finger_index
-            target[start] = source[0] + self._direction_or_fallback(
-                source[start] - source[0],
-                finger_index,
-                0,
-            ) * self._l20_target_segment_lengths[finger_index, 0]
+            # Anchor the finger root at the L20 neutral pose instead of letting
+            # the MANUS wrist-to-root vector drift the whole chain outward.
+            target[start] = self._l20_neutral_keypoints[start]
             target_previous = target[start].copy()
             input_indices = (start, start + 1, start + 2, start + 3)
             for segment_index, (from_index, to_index) in enumerate(
@@ -262,59 +282,17 @@ class ManusL20MujocoSim(Node):
                 target_previous = target[to_index]
         return target
 
-    def _full_thumb_target_keypoints(
-        self,
-        keypoints: np.ndarray,
-    ) -> Optional[np.ndarray]:
-        """Return a cyan-only L20 thumb chain with roll/yaw/pitch/mcp/dip/tip points.
-
-        The optimizer still consumes the standard 21-point hand. This extended
-        chain is display-only: it exposes the real L20 thumb topology instead of
-        compressing roll/yaw/pitch into one MediaPipe-style thumb segment.
-        """
+    def _l20_thumb_fk_keypoints(self, qpos: np.ndarray) -> Optional[np.ndarray]:
+        """Return the current L20 thumb mechanism in the wrist-relative frame."""
         if (
-            self._l20_thumb_chain_segment_vectors is None
+            self._l20_thumb_chain_keypoints is None
+            or self._l20_thumb_chain_segment_vectors is None
             or self._l20_thumb_chain_segment_lengths is None
         ):
             return None
 
-        source = np.asarray(keypoints, dtype=np.float64)
-        vectors = self._l20_thumb_chain_segment_vectors
-        lengths = self._l20_thumb_chain_segment_lengths
-        if vectors.shape[0] < 6 or lengths.shape[0] < 6:
-            return None
-
-        target = np.empty((7, 3), dtype=np.float64)
-        target[0] = source[0]
-
-        # MANUS/Wuji provides only four thumb segments. Split the first two
-        # anatomical directions across L20's roll/yaw/pitch/mcp base chain while
-        # preserving the real L20 fixed segment lengths.
-        wrist_to_roll = self._direction_or_fallback(source[1] - source[0], 0, 0)
-        target[1] = target[0] + wrist_to_roll * lengths[0]
-
-        neutral_base_vector = vectors[1] + vectors[2] + vectors[3]
-        manus_base_vector = source[2] - source[1]
-        base_rotation = self._rotation_between_vectors(
-            neutral_base_vector,
-            manus_base_vector,
-        )
-        target[2] = target[1] + base_rotation @ vectors[1]
-        target[3] = target[2] + base_rotation @ vectors[2]
-        target[4] = target[3] + base_rotation @ vectors[3]
-
-        middle_to_distal = self._direction_or_vector_fallback(
-            source[3] - source[2],
-            vectors[4],
-        )
-        target[5] = target[4] + middle_to_distal * lengths[4]
-
-        distal_to_tip = self._direction_or_vector_fallback(
-            source[4] - source[3],
-            vectors[5],
-        )
-        target[6] = target[5] + distal_to_tip * lengths[5]
-        return target
+        points, _, _ = self._l20_thumb_chain_geometry(qpos)
+        return points - points[0:1]
 
     def _direction_or_fallback(
         self,
@@ -406,11 +384,18 @@ class ManusL20MujocoSim(Node):
                 directions[finger_index, segment_index] = vector / length
         return lengths, directions
 
-    def _l20_thumb_chain_geometry(self) -> tuple[np.ndarray, np.ndarray]:
-        """Return neutral L20 thumb segment vectors for the full mechanical chain."""
+    def _l20_thumb_chain_geometry(
+        self,
+        qpos: Optional[np.ndarray] = None,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Return L20 thumb points, segment vectors, and lengths for ``qpos``."""
         robot = self._retargeter.optimizer.robot
-        neutral_qpos = np.zeros(robot.model.nq, dtype=np.float64)
-        robot.compute_forward_kinematics(neutral_qpos)
+        values = (
+            np.zeros(robot.model.nq, dtype=np.float64)
+            if qpos is None
+            else np.asarray(qpos, dtype=np.float64)
+        )
+        robot.compute_forward_kinematics(values)
 
         names = self._retargeter.config["optimizer"]["link_naming"]
         prefix = names.get("prefix", "")
@@ -455,7 +440,7 @@ class ManusL20MujocoSim(Node):
                 "L20 full thumb chain contains a degenerate segment: "
                 f"links={link_chain}, lengths={lengths.tolist()}"
             )
-        return vectors, lengths
+        return points, vectors, lengths
 
     def _first_existing_robot_link(self, prefix: str, *candidates: str) -> str:
         robot = self._retargeter.optimizer.robot
@@ -578,6 +563,12 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--manus-transform", default="manus_legacy_wuji")
     parser.add_argument("--distal-mode", default="dip", choices=("dip", "ip"))
     parser.add_argument("--manus-layout", default="metaglove_pro", choices=("landmark", "metaglove_pro"))
+    parser.add_argument(
+        "--filter-alpha",
+        type=float,
+        default=1.0,
+        help="L20 FK low-pass coefficient for visualization; 1.0 disables filtering.",
+    )
     parser.add_argument("--frame", default="body", choices=tuple(FRAME_TYPES))
     parser.add_argument("--headless", action="store_true")
     return parser.parse_args(argv)
@@ -605,6 +596,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         manus_transform=args.manus_transform,
         distal_mode=args.distal_mode,
         manus_layout=args.manus_layout,
+        filter_alpha=args.filter_alpha,
     )
     try:
         if args.headless:

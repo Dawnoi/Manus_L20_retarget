@@ -1,8 +1,8 @@
 """MANUS glove to LinkerHand L20 controller using Wuji's Retargeter.
 
-The data path is intentionally short and explicit:
-MANUS raw_nodes -> semantic MediaPipe 21 points -> Wuji Retargeter -> L20 bytes.
-No alternative IK/retargeting implementation participates in this node.
+The data path stays short, but now makes the geometry step explicit:
+MANUS raw_nodes -> semantic MediaPipe 21 points -> L20-shaped target skeleton
+-> Wuji Retargeter -> L20 bytes.
 """
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from rclpy.utilities import remove_ros_args
 from std_msgs.msg import Bool, Float32MultiArray, UInt8MultiArray
 
 from .common import get_default_qos, get_package_config_path
+from .l20_geometry import L20RetargetGeometry
 from .l20_command_mapper import L20CommandMapper, L20CommandRateLimiter
 from .manus_landmarks import manus_raw_nodes_to_mediapipe
 
@@ -65,6 +66,7 @@ class ManusL20WujiNode(Node):
         self._manus_layout = manus_layout
         self._watchdog_timeout_sec = watchdog_timeout_sec
         self._retargeter = Retargeter.from_yaml(retarget_config, side)
+        self._geometry = L20RetargetGeometry.from_retargeter(self._retargeter)
         self._mapper = L20CommandMapper.from_yaml(command_config)
         self._joint_qpos_indices = self._retargeter.optimizer.robot.qpos_indices_by_joint_name(
             self._mapper.required_joint_names()
@@ -89,7 +91,7 @@ class ManusL20WujiNode(Node):
         self.create_timer(1.0 / control_rate_hz, self._on_timer)
 
         self.get_logger().info(
-            f"MANUS -> Wuji Retargeter -> L20 ready: side={side}, "
+            f"MANUS -> geometry retarget -> Wuji Retargeter -> L20 ready: side={side}, "
             f"command_topic={command_topic}, landmarks_topic={landmarks_topic}, "
             f"rate={control_rate_hz:.1f}Hz, "
             f"retarget_config={retarget_config}, command_config={command_config}"
@@ -141,7 +143,10 @@ class ManusL20WujiNode(Node):
         if keypoints is not None:
             self._watchdog_active = False
             try:
-                qpos = self._retargeter.retarget(keypoints)
+                transformed = self._retargeter.transform_keypoints(keypoints)
+                target_keypoints = self._geometry.full_hand_target_keypoints(transformed)
+                qpos = self._retargeter.optimizer.solve(target_keypoints)
+                qpos = self._retargeter.lp_filter.next(qpos)
                 command = self._mapper.command_from_qpos(qpos, self._joint_qpos_indices)
             except Exception as exc:  # Retargeter errors must never publish stale motion.
                 self._log_input_error(f"retargeting failed; frame dropped: {exc}")

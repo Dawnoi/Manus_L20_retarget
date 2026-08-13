@@ -108,12 +108,16 @@ protected:
 
     std::string ErgonomicsDataTypeToString(ErgonomicsDataType p_ErgonomicsDataType);
 
-    // Auto-load calibration file
+    // Load the calibration selected by the ROS launch parameters.
     bool LoadCalibrationFile(uint32_t p_GloveId, Side p_Side);
 
     static ManusDataPublisher *s_Instance;
 
-    // Calibration load status
+    // Calibration load status and paths. Empty paths preserve the legacy
+    // package-local calibration fallback for standalone publisher use.
+    bool m_LoadCalibration = true;
+    std::string m_LeftCalibrationPath;
+    std::string m_RightCalibrationPath;
     bool m_LeftCalibrationLoaded = false;
     bool m_RightCalibrationLoaded = false;
     
