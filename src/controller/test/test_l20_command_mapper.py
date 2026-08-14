@@ -1,6 +1,9 @@
+from pathlib import Path
+
 import numpy as np
 
 from controller.l20_command_mapper import L20CommandMapper, L20CommandRateLimiter
+from controller.l20_sdk_layout import sdk_command_from_control_command
 
 
 def _config():
@@ -20,6 +23,20 @@ def _config():
         "min_command": 255,
         "max_command": 0,
     }
+    slots[5] = {
+        "joint": "thumb_cmc_roll",
+        "min_rad": -1.0,
+        "max_rad": 1.0,
+        "min_command": 255,
+        "max_command": 0,
+    }
+    slots[10] = {
+        "joint": "thumb_cmc_yaw",
+        "min_rad": -1.0,
+        "max_rad": 1.0,
+        "min_command": 255,
+        "max_command": 0,
+    }
     return {
         "slots": slots,
         "safe_command": [255] * 20,
@@ -34,8 +51,13 @@ def _config():
 def test_l20_mapper_applies_mimic_multiplier_and_slot_direction():
     mapper = L20CommandMapper(_config())
     command = mapper.command_from_qpos(
-        np.asarray([0.5, 0.5]),
-        {"thumb_cmc_pitch": 0, "thumb_mcp": 1},
+        np.asarray([0.5, 0.5, 0.0, 0.5]),
+        {
+            "thumb_cmc_pitch": 0,
+            "thumb_mcp": 1,
+            "thumb_cmc_roll": 2,
+            "thumb_cmc_yaw": 2,
+        },
     )
     assert command.shape == (20,)
     assert command[0] == 128
@@ -51,3 +73,55 @@ def test_rate_limiter_bounds_then_limits_per_frame_delta():
     second = limiter.apply(np.asarray([0] * 20))
     assert np.all(first == 104)
     assert np.all(second == 100)
+
+
+def test_qpos_targets_accept_rate_limiter_numpy_command():
+    mapper = L20CommandMapper(_config())
+    limiter = L20CommandRateLimiter(mapper)
+    command = limiter.apply(np.asarray([128] * 20, dtype=np.uint8))
+
+    targets = mapper.qpos_targets_from_command(command)
+
+    assert np.isclose(targets["thumb_cmc_pitch"], 127.0 / 255.0)
+    assert np.isclose(targets["thumb_mcp"], 127.0 / 255.0)
+
+
+def test_thumb_zero_calibration_maps_reference_qpos_to_recorded_bytes():
+    mapper = L20CommandMapper(_config())
+    recorded = np.full(20, 17, dtype=np.uint8)
+    recorded[[0, 5, 10, 15]] = [231, 142, 187, 219]
+    mapper.apply_thumb_zero_calibration({
+        "schema": "controller.l20_thumb_zero_calibration.v1",
+        "reference_qpos": {},
+        "command": recorded,
+    })
+
+    command = mapper.command_from_qpos(
+        np.zeros(4),
+        {
+            "thumb_cmc_pitch": 0,
+            "thumb_cmc_roll": 1,
+            "thumb_cmc_yaw": 2,
+            "thumb_mcp": 3,
+        },
+    )
+
+    assert np.array_equal(command[[0, 5, 10, 15]], recorded[[0, 5, 10, 15]])
+
+
+def test_l20_thumb_roll_and_yaw_match_the_control_command_layout():
+    config_path = Path(__file__).parents[1] / "config" / "l20_command_left.yaml"
+    mapper = L20CommandMapper.from_yaml(config_path)
+
+    assert mapper.slots[5]["joint"] == "thumb_cmc_roll"
+    assert mapper.slots[10]["joint"] == "thumb_cmc_yaw"
+
+
+def test_sdk_layout_adapter_swaps_only_thumb_roll_and_yaw_slots():
+    command = np.arange(20, dtype=np.uint8)
+
+    adapted = sdk_command_from_control_command(command)
+
+    assert adapted[5] == 10
+    assert adapted[10] == 5
+    assert np.array_equal(adapted[[0, 1, 6, 9, 15, 19]], command[[0, 1, 6, 9, 15, 19]])

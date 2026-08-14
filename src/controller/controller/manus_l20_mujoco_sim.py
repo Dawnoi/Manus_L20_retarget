@@ -17,9 +17,15 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.utilities import remove_ros_args
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Float32MultiArray
+from std_msgs.msg import Float32MultiArray, UInt8MultiArray
 
 from .common import get_default_qos, get_package_config_path
+from .l20_command_mapper import L20CommandMapper
+from .l20_four_finger_ergonomics import (
+    LONG_FINGER_SLOTS,
+    FourFingerErgonomics,
+    apply_four_finger_slots,
+)
 from .l20_geometry import L20RetargetGeometry
 from .manus_landmarks import (
     manus_raw_nodes_to_mediapipe,
@@ -37,7 +43,7 @@ SIMULATION_RATE_HZ = 60.0
 
 
 class ManusL20MujocoSim(Node):
-    """Run the existing Wuji retargeter against the L20 URDF in MuJoCo."""
+    """Visualize either pure Wuji or the hybrid L20 command path in MuJoCo."""
 
     def __init__(
         self,
@@ -50,6 +56,12 @@ class ManusL20MujocoSim(Node):
         distal_mode: str,
         manus_layout: str,
         filter_alpha: float,
+        command_config: Optional[str] = None,
+        finger_flexion_calibration: Optional[str] = None,
+        finger_yaw_calibration: Optional[str] = None,
+        root_gamma: float = 1.0,
+        tip_gamma: float = 1.0,
+        sim_command_topic: Optional[str] = None,
     ) -> None:
         super().__init__(f"manus_l20_mujoco_{side}")
         if side not in ("left", "right"):
@@ -70,6 +82,17 @@ class ManusL20MujocoSim(Node):
         # frame. Defaulting this diagnostic path to 1.0 avoids visual phase lag;
         # the physical-hand controller retains its configured smoothing.
         self._retargeter.lp_filter.alpha = filter_alpha
+        if bool(finger_flexion_calibration) != bool(finger_yaw_calibration):
+            raise ValueError("both four-finger Ergonomics calibration files are required")
+        if (finger_flexion_calibration or finger_yaw_calibration) and not command_config:
+            raise ValueError("command_config is required for hybrid MuJoCo simulation")
+        self._mapper = L20CommandMapper.from_yaml(command_config) if command_config else None
+        self._four_finger = (
+            FourFingerErgonomics.from_files(finger_flexion_calibration, finger_yaw_calibration)
+            if finger_flexion_calibration else None
+        )
+        self._root_gamma = max(0.05, float(root_gamma))
+        self._tip_gamma = max(0.05, float(tip_gamma))
         self._model = mujoco.MjModel.from_xml_path(urdf_path)
         self._data = mujoco.MjData(self._model)
         try:
@@ -126,6 +149,13 @@ class ManusL20MujocoSim(Node):
         self._pin_qpos_indices = self._retargeter.optimizer.robot.qpos_indices_by_joint_name(
             self._joint_names
         )
+        self._command_qpos_indices = (
+            self._retargeter.optimizer.robot.qpos_indices_by_joint_name(
+                self._mapper.required_joint_names()
+            )
+            if self._mapper is not None
+            else {}
+        )
         self._mimic = self._read_mimic_joints(urdf_path)
         (
             self._l20_target_segment_lengths,
@@ -156,6 +186,7 @@ class ManusL20MujocoSim(Node):
             self._l20_thumb_chain_segment_lengths = None
             self.get_logger().warn(f"L20 extended thumb target overlay unavailable: {exc}")
         self._latest_keypoints: Optional[np.ndarray] = None
+        self._latest_four_finger_command: Optional[np.ndarray] = None
         self._latest_native_manus_keypoints: Optional[np.ndarray] = None
         self._overlay_native_manus_keypoints: Optional[np.ndarray] = None
         self._overlay_keypoints: Optional[np.ndarray] = None
@@ -171,13 +202,19 @@ class ManusL20MujocoSim(Node):
         self._joint_state_pub = self.create_publisher(
             JointState, f"/l20/{side}/sim_joint_states", qos
         )
+        self._sim_command_pub = (
+            self.create_publisher(UInt8MultiArray, sim_command_topic, qos)
+            if sim_command_topic
+            else None
+        )
         # A ROS timer keeps headless bag-replay diagnostics on the exact same
         # retargeting path as the interactive viewer.
         self.create_timer(1.0 / SIMULATION_RATE_HZ, self.step)
         self.get_logger().info(
             f"MuJoCo simulation ready: side={side}, nq={self._model.nq}, "
             f"Wuji independent_qpos={len(self._retargeter.optimizer.robot.dof_joint_names)}, "
-            f"filter_alpha={filter_alpha:.2f}"
+            f"filter_alpha={filter_alpha:.2f}, "
+            f"four_finger_ergonomics={'enabled' if self._four_finger else 'disabled'}"
         )
 
     def _on_manus(self, msg) -> None:
@@ -192,6 +229,12 @@ class ManusL20MujocoSim(Node):
             )
             native_raw_keypoints = manus_raw_nodes_to_native_manus(msg.raw_nodes)
             native_keypoints = native_raw_keypoints - native_raw_keypoints[0:1]
+            four_finger_command = None
+            if self._four_finger is not None:
+                ergonomics = {str(item.type): float(item.value) for item in msg.ergonomics if item.type}
+                four_finger_command = self._four_finger.command(
+                    ergonomics, root_gamma=self._root_gamma, tip_gamma=self._tip_gamma
+                )
         except ValueError as exc:
             self._log_error(f"dropped invalid MANUS skeleton: {exc}")
             return
@@ -201,6 +244,7 @@ class ManusL20MujocoSim(Node):
         self._landmarks_pub.publish(landmarks)
         self._latest_keypoints = keypoints
         self._latest_native_manus_keypoints = native_keypoints
+        self._latest_four_finger_command = four_finger_command
 
     def step(self) -> None:
         """Apply only the newest MANUS frame and keep the viewer responsive."""
@@ -208,6 +252,8 @@ class ManusL20MujocoSim(Node):
         self._latest_keypoints = None
         native_keypoints = self._latest_native_manus_keypoints
         self._latest_native_manus_keypoints = None
+        four_finger_command = self._latest_four_finger_command
+        self._latest_four_finger_command = None
         if keypoints is None:
             return
         try:
@@ -217,17 +263,25 @@ class ManusL20MujocoSim(Node):
             # that is drawn as the cyan overlay.
             qpos = self._retargeter.optimizer.solve(overlay_scaled_keypoints)
             qpos = self._retargeter.lp_filter.next(qpos)
-            self._write_mujoco_qpos(qpos)
+            simulated_qpos = qpos
+            if self._four_finger is not None:
+                if four_finger_command is None:
+                    raise ValueError("MANUS frame has no usable four-finger Ergonomics data")
+                command = self._mapper.command_from_qpos(qpos, self._command_qpos_indices)
+                command = apply_four_finger_slots(command, four_finger_command)
+                simulated_qpos = self._qpos_from_l20_command(qpos, command)
+                self._publish_sim_command(command)
+            self._write_mujoco_qpos(simulated_qpos)
             mujoco.mj_forward(self._model, self._data)
             # The extended cyan thumb is a diagnostic overlay of the actual
             # solved L20 mechanism. Read its current FK after mimic joints have
             # been applied, so every cyan point coincides with the L20 model.
-            overlay_scaled_thumb_keypoints = self._l20_thumb_fk_keypoints(qpos)
+            overlay_scaled_thumb_keypoints = self._l20_thumb_fk_keypoints(simulated_qpos)
             self._overlay_keypoints = overlay_keypoints
             self._overlay_native_manus_keypoints = native_keypoints
             self._overlay_scaled_keypoints = overlay_scaled_keypoints
             self._overlay_scaled_thumb_keypoints = overlay_scaled_thumb_keypoints
-            self._overlay_robot_keypoints = self._robot_keypoints_from_fk(qpos)
+            self._overlay_robot_keypoints = self._robot_keypoints_from_fk(simulated_qpos)
             self._publish_joint_state()
         except Exception as exc:
             self._log_error(f"retargeting frame dropped: {exc}")
@@ -244,6 +298,32 @@ class ManusL20MujocoSim(Node):
             self._data.qpos[self._model.jnt_qposadr[joint_id]] = (
                 values[source_index] * multiplier + offset
             )
+
+    def _qpos_from_l20_command(self, wuji_qpos: np.ndarray, command: np.ndarray) -> np.ndarray:
+        """Apply only four-finger bytes back to the simulator's independent qpos.
+
+        The thumb stays on the original continuous Wuji qpos path used by
+        commit 13d1580.  Only the twelve four-finger Ergonomics slots are
+        inverted to qpos for the MuJoCo visualization.
+        """
+        if self._mapper is None:
+            return np.asarray(wuji_qpos, dtype=np.float64)
+        result = np.asarray(wuji_qpos, dtype=np.float64).copy()
+        targets = self._mapper.qpos_targets_from_command(command)
+        for slot_index in LONG_FINGER_SLOTS:
+            joint_name = self._mapper.slots[slot_index].get("joint")
+            if joint_name is None:
+                continue
+            target = targets[joint_name]
+            result[self._command_qpos_indices[joint_name]] = target
+        return result
+
+    def _publish_sim_command(self, command: np.ndarray) -> None:
+        if self._sim_command_pub is None:
+            return
+        message = UInt8MultiArray()
+        message.data = [int(value) for value in command]
+        self._sim_command_pub.publish(message)
 
     def draw_overlay(self, scene) -> None:
         """Overlay MANUS/Wuji target landmarks and L20 FK in one wrist frame."""
@@ -562,6 +642,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="MANUS -> Wuji -> L20 MuJoCo simulation")
     parser.add_argument("--side", required=True, choices=("left", "right"))
     parser.add_argument("--retarget-config")
+    parser.add_argument("--command-config")
     parser.add_argument("--urdf", required=True)
     parser.add_argument("--landmarks-topic")
     parser.add_argument("--manus-transform", default="manus_legacy_wuji")
@@ -575,6 +656,14 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument("--frame", default="body", choices=tuple(FRAME_TYPES))
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--finger-flexion-calibration")
+    parser.add_argument("--finger-yaw-calibration")
+    parser.add_argument("--root-gamma", type=float, default=1.0)
+    parser.add_argument("--tip-gamma", type=float, default=1.0)
+    parser.add_argument(
+        "--sim-command-topic",
+        help="Optional diagnostic topic for raw hybrid L20 bytes. Never drives hardware.",
+    )
     return parser.parse_args(argv)
 
 
@@ -585,9 +674,16 @@ def main(argv: Optional[list[str]] = None) -> None:
     retarget_config = args.retarget_config or _default_config(
         f"retarget_manus_l20_{args.side}.yaml"
     )
+    command_config = args.command_config
     urdf_path = str(Path(args.urdf).expanduser().resolve())
-    if not Path(retarget_config).expanduser().exists():
-        raise FileNotFoundError(f"retarget configuration not found: {retarget_config}")
+    for path in (
+        retarget_config,
+        command_config,
+        args.finger_flexion_calibration,
+        args.finger_yaw_calibration,
+    ):
+        if path is not None and not Path(path).expanduser().exists():
+            raise FileNotFoundError(f"configuration file not found: {path}")
     if not Path(urdf_path).exists():
         raise FileNotFoundError(f"L20 URDF not found: {urdf_path}")
 
@@ -601,6 +697,12 @@ def main(argv: Optional[list[str]] = None) -> None:
         distal_mode=args.distal_mode,
         manus_layout=args.manus_layout,
         filter_alpha=args.filter_alpha,
+        command_config=str(Path(command_config).expanduser()) if command_config else None,
+        finger_flexion_calibration=args.finger_flexion_calibration,
+        finger_yaw_calibration=args.finger_yaw_calibration,
+        root_gamma=args.root_gamma,
+        tip_gamma=args.tip_gamma,
+        sim_command_topic=args.sim_command_topic,
     )
     try:
         if args.headless:

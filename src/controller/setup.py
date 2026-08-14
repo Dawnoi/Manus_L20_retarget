@@ -30,7 +30,10 @@ setup(
             'tianji_arm_controller = controller.tianji_arm_node:main',
             'wujihand_controller = controller.wujihand_node:main',
             'manus_l20_wuji_controller = controller.manus_l20_wuji_node:main',
+            'manus_l20_hybrid_controller = controller.manus_l20_wuji_node:main',
             'manus_l20_mujoco_sim = controller.manus_l20_mujoco_sim:main',
+            'manus_l20_thumb_zero_calibration = controller.manus_l20_thumb_zero_calibration:main',
+            'l20_sdk_command_adapter = controller.l20_sdk_command_adapter:main',
         ],
     },
 )

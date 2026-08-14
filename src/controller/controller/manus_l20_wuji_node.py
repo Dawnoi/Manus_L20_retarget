@@ -22,6 +22,7 @@ from std_msgs.msg import Bool, Float32MultiArray, UInt8MultiArray
 from .common import get_default_qos, get_package_config_path
 from .l20_geometry import L20RetargetGeometry
 from .l20_command_mapper import L20CommandMapper, L20CommandRateLimiter
+from .l20_four_finger_ergonomics import FourFingerErgonomics, apply_four_finger_slots
 from .manus_landmarks import manus_raw_nodes_to_mediapipe
 
 
@@ -46,6 +47,12 @@ class ManusL20WujiNode(Node):
         control_rate_hz: float,
         watchdog_timeout_sec: float,
         estop_topic: str,
+        finger_flexion_calibration: Optional[str] = None,
+        finger_yaw_calibration: Optional[str] = None,
+        root_gamma: float = 1.0,
+        tip_gamma: float = 1.0,
+        command_limiter_enabled: bool = True,
+        thumb_zero_calibration: Optional[str] = None,
     ) -> None:
         super().__init__(f"manus_l20_wuji_{side}")
         if side not in ("left", "right"):
@@ -68,13 +75,39 @@ class ManusL20WujiNode(Node):
         self._retargeter = Retargeter.from_yaml(retarget_config, side)
         self._geometry = L20RetargetGeometry.from_retargeter(self._retargeter)
         self._mapper = L20CommandMapper.from_yaml(command_config)
+        if thumb_zero_calibration:
+            self._mapper.apply_thumb_zero_calibration(
+                L20CommandMapper.load_thumb_zero_calibration(thumb_zero_calibration)
+            )
         self._joint_qpos_indices = self._retargeter.optimizer.robot.qpos_indices_by_joint_name(
             self._mapper.required_joint_names()
         )
+        self._thumb_joint_qpos_indices = tuple(
+            self._joint_qpos_indices[self._mapper.slots[slot]["joint"]]
+            for slot in (0, 5, 10, 15)
+        )
+        self._thumb_yaw_qpos_index = self._joint_qpos_indices["thumb_cmc_yaw"]
+        yaw_limits = np.asarray(
+            self._retargeter.optimizer.robot.joint_limits[self._thumb_yaw_qpos_index],
+            dtype=np.float64,
+        )
+        self._thumb_yaw_upper_limit = float(yaw_limits[1])
+        self._thumb_yaw_limit_margin = max(0.03, 0.04 * float(yaw_limits[1] - yaw_limits[0]))
+        self._last_valid_thumb_qpos: Optional[np.ndarray] = None
         self._limiter = L20CommandRateLimiter(self._mapper)
         self._limiter.reset(self._mapper.safe_command)
+        self._command_limiter_enabled = command_limiter_enabled
+        if bool(finger_flexion_calibration) != bool(finger_yaw_calibration):
+            raise ValueError("both four-finger Ergonomics calibration files are required")
+        self._four_finger = (
+            FourFingerErgonomics.from_files(finger_flexion_calibration, finger_yaw_calibration)
+            if finger_flexion_calibration else None
+        )
+        self._root_gamma = max(0.05, float(root_gamma))
+        self._tip_gamma = max(0.05, float(tip_gamma))
 
         self._latest_keypoints: Optional[np.ndarray] = None
+        self._latest_four_finger_command: Optional[np.ndarray] = None
         self._last_input_time: Optional[float] = None
         self._input_lock = threading.Lock()
         self._estop = False
@@ -94,6 +127,7 @@ class ManusL20WujiNode(Node):
             f"MANUS -> geometry retarget -> Wuji Retargeter -> L20 ready: side={side}, "
             f"command_topic={command_topic}, landmarks_topic={landmarks_topic}, "
             f"rate={control_rate_hz:.1f}Hz, "
+            f"command_limiter={'enabled' if command_limiter_enabled else 'disabled'}, "
             f"retarget_config={retarget_config}, command_config={command_config}"
         )
 
@@ -107,6 +141,12 @@ class ManusL20WujiNode(Node):
                 distal_mode=self._distal_mode,
                 layout=self._manus_layout,
             )
+            four_finger_command = None
+            if self._four_finger is not None:
+                ergonomics = {str(item.type): float(item.value) for item in msg.ergonomics if item.type}
+                four_finger_command = self._four_finger.command(
+                    ergonomics, root_gamma=self._root_gamma, tip_gamma=self._tip_gamma
+                )
         except ValueError as exc:
             self._log_input_error(f"dropped invalid MANUS skeleton: {exc}")
             return
@@ -120,6 +160,7 @@ class ManusL20WujiNode(Node):
             # Keep only the newest full skeleton.  Retargeting stale samples
             # increases latency without improving the control signal.
             self._latest_keypoints = keypoints
+            self._latest_four_finger_command = four_finger_command
             self._last_input_time = time.monotonic()
 
     def _on_estop(self, msg: Bool) -> None:
@@ -134,6 +175,8 @@ class ManusL20WujiNode(Node):
         with self._input_lock:
             keypoints = self._latest_keypoints
             self._latest_keypoints = None
+            four_finger_command = self._latest_four_finger_command
+            self._latest_four_finger_command = None
             last_input_time = self._last_input_time
 
         if self._estop:
@@ -147,7 +190,12 @@ class ManusL20WujiNode(Node):
                 target_keypoints = self._geometry.full_hand_target_keypoints(transformed)
                 qpos = self._retargeter.optimizer.solve(target_keypoints)
                 qpos = self._retargeter.lp_filter.next(qpos)
+                qpos = self._recover_or_hold_thumb_yaw(target_keypoints, qpos)
                 command = self._mapper.command_from_qpos(qpos, self._joint_qpos_indices)
+                if self._four_finger is not None:
+                    if four_finger_command is None:
+                        raise ValueError("MANUS frame has no usable four-finger Ergonomics data")
+                    command = apply_four_finger_slots(command, four_finger_command)
             except Exception as exc:  # Retargeter errors must never publish stale motion.
                 self._log_input_error(f"retargeting failed; frame dropped: {exc}")
                 return
@@ -169,10 +217,56 @@ class ManusL20WujiNode(Node):
             self._publish_limited(self._mapper.safe_command)
 
     def _publish_limited(self, command: np.ndarray) -> None:
-        limited = self._limiter.apply(command)
+        limited = (
+            self._limiter.apply(command)
+            if self._command_limiter_enabled
+            else np.asarray(command, dtype=np.uint8)
+        )
         message = UInt8MultiArray()
         message.data = [int(value) for value in limited]
         self._command_pub.publish(message)
+
+    def _recover_or_hold_thumb_yaw(
+        self,
+        target_keypoints: np.ndarray,
+        qpos: np.ndarray,
+    ) -> np.ndarray:
+        """Reject a stuck, near-limit thumb-yaw solution without rate limiting.
+
+        MANUS occasionally emits an implausible thumb orientation frame.  With
+        warm-started SLSQP, that single frame can leave yaw at its upper bound
+        and bias subsequent solves through ``last_qpos``.  A valid full-yaw
+        pose is not useful on this L20 deployment, so retry from a clean
+        optimizer state.  If the retry is still at the bound, hold only the
+        last valid thumb joints until a valid MANUS frame arrives; four-finger
+        Ergonomics commands continue normally.
+        """
+        values = np.asarray(qpos, dtype=np.float64)
+        yaw = float(values[self._thumb_yaw_qpos_index])
+        if yaw < self._thumb_yaw_upper_limit - self._thumb_yaw_limit_margin:
+            self._last_valid_thumb_qpos = values.copy()
+            return values
+
+        self._retargeter.reset()
+        recovered = self._retargeter.optimizer.solve(target_keypoints)
+        recovered = self._retargeter.lp_filter.next(recovered)
+        recovered_yaw = float(recovered[self._thumb_yaw_qpos_index])
+        if recovered_yaw < self._thumb_yaw_upper_limit - self._thumb_yaw_limit_margin:
+            self.get_logger().warn("recovered thumb yaw from an IK joint-limit solution")
+            self._last_valid_thumb_qpos = recovered.copy()
+            return recovered
+
+        # Do not retain the bad solution as the next SLSQP warm start.
+        self._retargeter.reset()
+        if self._last_valid_thumb_qpos is None:
+            self._log_input_error("thumb yaw target is at its IK upper limit; frame dropped")
+            return values
+        held = recovered.copy()
+        held[list(self._thumb_joint_qpos_indices)] = self._last_valid_thumb_qpos[
+            list(self._thumb_joint_qpos_indices)
+        ]
+        self._log_input_error("held last valid thumb pose after an invalid yaw-limit target")
+        return held
 
     def _log_input_error(self, message: str) -> None:
         now = time.monotonic()
@@ -218,6 +312,12 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--manus-layout", default="metaglove_pro", choices=("landmark", "metaglove_pro"))
     parser.add_argument("--control-rate", type=float, default=DEFAULT_CONTROL_RATE_HZ)
     parser.add_argument("--watchdog-timeout", type=float, default=DEFAULT_WATCHDOG_TIMEOUT_SEC)
+    parser.add_argument("--finger-flexion-calibration")
+    parser.add_argument("--finger-yaw-calibration")
+    parser.add_argument("--root-gamma", type=float, default=1.0)
+    parser.add_argument("--tip-gamma", type=float, default=1.0)
+    parser.add_argument("--disable-command-limiter", action="store_true")
+    parser.add_argument("--thumb-zero-calibration")
     return parser.parse_args(argv)
 
 
@@ -232,7 +332,15 @@ def main(argv: Optional[list[str]] = None) -> None:
         f"l20_command_{args.side}.yaml"
     )
     landmarks_topic = args.landmarks_topic or f"/manus/{args.side}/mediapipe_landmarks"
-    for path in (retarget_config, command_config):
+    for path in (
+        retarget_config,
+        command_config,
+        args.finger_flexion_calibration,
+        args.finger_yaw_calibration,
+        args.thumb_zero_calibration,
+    ):
+        if path is None:
+            continue
         if not Path(path).expanduser().exists():
             raise FileNotFoundError(f"configuration file not found: {path}")
 
@@ -249,6 +357,12 @@ def main(argv: Optional[list[str]] = None) -> None:
         control_rate_hz=args.control_rate,
         watchdog_timeout_sec=args.watchdog_timeout,
         estop_topic=args.estop_topic,
+        finger_flexion_calibration=args.finger_flexion_calibration,
+        finger_yaw_calibration=args.finger_yaw_calibration,
+        root_gamma=args.root_gamma,
+        tip_gamma=args.tip_gamma,
+        command_limiter_enabled=not args.disable_command_limiter,
+        thumb_zero_calibration=args.thumb_zero_calibration,
     )
     try:
         rclpy.spin(node)
