@@ -79,7 +79,10 @@ class ManusL20MujocoSim(Node):
                 side,
                 viz_config={
                     "native_manus": {
-                        "enabled": True,
+                        # Raw MANUS has 25 points and stays in the SDK frame.
+                        # Keep it available for diagnostics, but do not make
+                        # it the default comparison layer with L20.
+                        "enabled": False,
                         "color": [1.0, 0.9, 0.0, 0.90],
                         "line_color": [1.0, 0.9, 0.0, 0.85],
                         "point_size": 0.0045,
@@ -91,12 +94,13 @@ class ManusL20MujocoSim(Node):
                         "mirror": [1.0, 1.0, 1.0],
                     },
                     "mediapipe_input": {
-                        # Orange is the exact Wuji palm-frame input. Keeping
-                        # it visible distinguishes global-frame errors from
-                        # the FullHand target / robot-FK residual.
-                        "enabled": False,
-                        "color": [1.0, 0.45, 0.0, 0.95],
-                        "line_color": [1.0, 0.45, 0.0, 0.9],
+                        # Yellow is the exact 21-point skeleton used by
+                        # Wuji after the MANUS-to-L20 frame transform. It
+                        # shares the wrist frame and orientation with the
+                        # cyan L20-length target below.
+                        "enabled": True,
+                        "color": [1.0, 0.9, 0.0, 0.90],
+                        "line_color": [1.0, 0.9, 0.0, 0.85],
                         "point_size": 0.005,
                         "line_width": 0.003,
                     },
