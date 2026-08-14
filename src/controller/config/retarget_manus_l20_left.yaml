@@ -75,10 +75,10 @@ retarget:
   # Per-long-finger 3D rotation around each MCP root, degrees. Use y to tune
   # each cyan finger's up/down pitch independently after the global rotation.
   long_finger_rotation_deg:
-    index:  {x: 0.0, y: 0.0, z: -10.0}
-    middle: {x: 0.0, y: 0.0, z: -10.0}
-    ring:   {x: 0.0, y: 0.0, z: 0.0}
-    pinky:  {x: 0.0, y: 0.0, z: 0.0}
+    index:  {x: 0.0, y: -20.0, z: -10.0}
+    middle: {x: 10.0, y: -20.0, z: -10.0}
+    ring:   {x: 0.0, y: -20.0, z: 0.0}
+    pinky:  {x: 10.0, y: -20.0, z: 0.0}
   # Rotate the whole thumb chain around the wrist, changing wrist->CMC angle.
   # CMC/MCP/IP/TIP internal thumb shape is preserved.
   thumb_wrist_cmc_rotation_deg: {x: 0.0, y: 0.0, z: 0.0}
@@ -90,4 +90,4 @@ retarget:
   # Global MANUS-to-L20 palm-frame alignment. In the left Wuji frame, X is
   # normal to the palm: +X rotates the cyan skeleton counterclockwise in the
   # palm view, correcting the observed clockwise offset against L20 FK.
-  mediapipe_rotation: {x: 12.05, y: -5.0, z: 0.0}
+  mediapipe_rotation: {x: 12.05, y: 0.0, z: 0.0}
