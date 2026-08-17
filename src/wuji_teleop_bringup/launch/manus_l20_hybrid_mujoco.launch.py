@@ -25,6 +25,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("filter_alpha", default_value="1.0"),
         DeclareLaunchArgument("root_gamma", default_value="1.0"),
         DeclareLaunchArgument("tip_gamma", default_value="1.0"),
+        DeclareLaunchArgument("thumb_sim_mode", default_value="angles"),
         DeclareLaunchArgument("ergonomics_calibration_root", default_value=ergonomics_root),
         DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value="/home/huangzizhe/下载/linkerhand_L20_V10.1--URDF_1785310008741/linkerhand_L20_V10.1_left.urdf/urdf/linkerhand_L20v10.1_left_wuji_compatible.urdf")),
         DeclareLaunchArgument("left_calibration_path", default_value=EnvironmentVariable("MANUS_LEFT_CALIBRATION", default_value="/home/huangzizhe/Manus_L20_retarget_main_ascii/src/manus_ros2/calibration/Calibration_left.mcal")),
@@ -60,6 +61,7 @@ def generate_launch_description() -> LaunchDescription:
                 "--finger-yaw-calibration", PathJoinSubstitution([LaunchConfiguration("ergonomics_calibration_root"), "finger_yaw_ergonomics_left_calibration.yaml"]),
                 "--root-gamma", LaunchConfiguration("root_gamma"),
                 "--tip-gamma", LaunchConfiguration("tip_gamma"),
+                "--thumb-sim-mode", LaunchConfiguration("thumb_sim_mode"),
             ],
         ),
     ])

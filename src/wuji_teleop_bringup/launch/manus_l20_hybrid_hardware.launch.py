@@ -29,6 +29,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("manus_layout", default_value="metaglove_pro"),
         DeclareLaunchArgument("root_gamma", default_value="1.0"),
         DeclareLaunchArgument("tip_gamma", default_value="1.0"),
+        DeclareLaunchArgument("debug_thumb_command", default_value="false"),
         DeclareLaunchArgument("thumb_zero_calibration", default_value=""),
         DeclareLaunchArgument("ergonomics_calibration_root", default_value=ergonomics_root),
         DeclareLaunchArgument("l20_sdk_root", default_value=EnvironmentVariable("L20_SDK_ROOT", default_value="/home/huangzizhe/ManusSDK_v3.1.1/l20_thumb_ik/third_party/linkerhand-python-sdk")),
@@ -64,6 +65,7 @@ def generate_launch_description() -> LaunchDescription:
                 "--root-gamma", LaunchConfiguration("root_gamma"),
                 "--tip-gamma", LaunchConfiguration("tip_gamma"),
                 "--thumb-zero-calibration", LaunchConfiguration("thumb_zero_calibration"),
+                "--debug-thumb-command", LaunchConfiguration("debug_thumb_command"),
                 "--disable-command-limiter",
             ],
         ),
@@ -73,6 +75,7 @@ def generate_launch_description() -> LaunchDescription:
             arguments=[
                 "--input-topic", "/l20/left/command",
                 "--output-topic", "/l20/left/sdk_command",
+                "--debug-thumb-command", LaunchConfiguration("debug_thumb_command"),
             ],
         ),
         Node(
@@ -89,7 +92,7 @@ def generate_launch_description() -> LaunchDescription:
                 "enable_hardware": LaunchConfiguration("enable_l20_hardware"),
                 # The driver's e-stop bypasses the command adapter, so its
                 # local safe pose uses the SDK's swapped thumb layout.
-                "safe_command": [255, 255, 255, 255, 255, 255, 163, 129, 86, 62, 128, 255, 255, 255, 255, 255, 255, 255, 255, 255],
+                "safe_command": [0, 255, 255, 255, 255, 255, 163, 129, 86, 62, 128, 255, 255, 255, 255, 255, 255, 255, 255, 255],
             }],
         ),
     ])
