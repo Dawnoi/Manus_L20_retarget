@@ -11,6 +11,7 @@ The main entry point for the whole project is [`../README.md`](../README.md). Th
 | The **HTC Vive Tracker** arm path (default, `wuji_teleop.launch.py`) — SteamVR null driver, base stations, dongles, tracker pairing | [STEAMVR.md](STEAMVR.md) |
 | The **PICO 4 + Motion Trackers** arm path (`pico_teleop.launch.py`) — Developer Mode, XRoboToolkit APK, ADB reverse-forwarding, H.264 stereo streaming | [PICO.md](PICO.md) |
 | **Mounting trackers on the body** — straps, orientation, demo video | [tracker-wearing-guide.md](tracker-wearing-guide.md) |
+| The **MANUS glove + L20** hybrid path — Qt glove calibration, MuJoCo byte comparison, and CAN hardware launch | [MANUS_L20_WORKFLOW.md](../MANUS_L20_WORKFLOW.md) |
 
 Pick one arm path. The two are alternatives; you don't need both.
 

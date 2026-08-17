@@ -11,6 +11,17 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("controller")
+    manus_calibration_root = EnvironmentVariable(
+        "MANUS_CALIBRATION_DIR",
+        default_value=(
+            "/home/huangzizhe/work/wuji-hand-teleop-main（复件）/"
+            "src/input_devices/manus_input/manus_ros2/calibration"
+        ),
+    )
+    left_calibration_default = EnvironmentVariable(
+        "MANUS_LEFT_CALIBRATION",
+        default_value=PathJoinSubstitution([manus_calibration_root, "Calibration_left.mcal"]),
+    )
     ergonomics_root = EnvironmentVariable(
         "MANUS_L20_ERGONOMICS_ROOT",
         default_value=(
@@ -34,7 +45,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("ergonomics_calibration_root", default_value=ergonomics_root),
         DeclareLaunchArgument("l20_sdk_root", default_value=EnvironmentVariable("L20_SDK_ROOT", default_value="/home/huangzizhe/ManusSDK_v3.1.1/l20_thumb_ik/third_party/linkerhand-python-sdk")),
         DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value="/home/huangzizhe/下载/linkerhand_L20_V10.1--URDF_1785310008741/linkerhand_L20_V10.1_left.urdf/urdf/linkerhand_L20v10.1_left_wuji_compatible.urdf")),
-        DeclareLaunchArgument("left_calibration_path", default_value=EnvironmentVariable("MANUS_LEFT_CALIBRATION", default_value="/home/huangzizhe/Manus_L20_retarget_main_ascii/src/manus_ros2/calibration/Calibration_left.mcal")),
+        DeclareLaunchArgument("left_calibration_path", default_value=left_calibration_default),
         DeclareLaunchArgument("wuji_pythonpath", default_value=EnvironmentVariable("WUJI_RETARGETING_PYTHONPATH", default_value="/home/huangzizhe/下载/11/wuji-retargeting-main")),
         DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages/cmeel.prefix")),
         DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages")),

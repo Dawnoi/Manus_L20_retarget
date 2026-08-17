@@ -11,6 +11,17 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("controller")
+    manus_calibration_root = EnvironmentVariable(
+        "MANUS_CALIBRATION_DIR",
+        default_value=(
+            "/home/huangzizhe/work/wuji-hand-teleop-main（复件）/"
+            "src/input_devices/manus_input/manus_ros2/calibration"
+        ),
+    )
+    left_calibration_default = EnvironmentVariable(
+        "MANUS_LEFT_CALIBRATION",
+        default_value=PathJoinSubstitution([manus_calibration_root, "Calibration_left.mcal"]),
+    )
     root = EnvironmentVariable(
         "MANUS_L20_ERGONOMICS_ROOT",
         default_value=(
@@ -25,6 +36,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("root_gamma", default_value="1.0"),
         DeclareLaunchArgument("tip_gamma", default_value="1.0"),
         DeclareLaunchArgument("ergonomics_calibration_root", default_value=root),
+        DeclareLaunchArgument("left_calibration_path", default_value=left_calibration_default),
         DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value="/home/huangzizhe/下载/linkerhand_L20_V10.1--URDF_1785310008741/linkerhand_L20_V10.1_left.urdf/urdf/linkerhand_L20v10.1_left_wuji_compatible.urdf")),
         DeclareLaunchArgument("wuji_pythonpath", default_value=EnvironmentVariable("WUJI_RETARGETING_PYTHONPATH", default_value="/home/huangzizhe/下载/11/wuji-retargeting-main")),
         DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages/cmeel.prefix")),
@@ -32,7 +44,7 @@ def generate_launch_description() -> LaunchDescription:
         Node(
             package="manus_ros2", executable="manus_data_publisher", output="screen",
             condition=IfCondition(LaunchConfiguration("start_manus_publisher")),
-            parameters=[{"load_calibration": True}, {"left_calibration_path": "/home/huangzizhe/Manus_L20_retarget_main_ascii/src/manus_ros2/calibration/Calibration_left.mcal"}],
+            parameters=[{"load_calibration": True}, {"left_calibration_path": LaunchConfiguration("left_calibration_path")}],
         ),
         Node(
             package="controller", executable="manus_l20_hybrid_controller", name="manus_l20_hybrid_left", output="screen",

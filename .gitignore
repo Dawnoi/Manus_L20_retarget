@@ -53,6 +53,11 @@ src/input_devices/openvr_input/config/openvr_input.yaml
 src/input_devices/pico_input/config/pico_input.yaml
 src/camera/config/camera_config.yaml
 
+# Per-operator MANUS Qt calibration output. The launch files load these files
+# directly, but a glove-specific binary calibration must never be committed.
+src/input_devices/manus_input/manus_ros2/calibration/Calibration_left.mcal
+src/input_devices/manus_input/manus_ros2/calibration/Calibration_right.mcal
+
 # Temporary files
 *.tmp
 *.bak

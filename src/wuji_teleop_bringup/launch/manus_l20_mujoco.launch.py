@@ -11,6 +11,13 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("controller")
+    manus_calibration_root = EnvironmentVariable(
+        "MANUS_CALIBRATION_DIR",
+        default_value=(
+            "/home/huangzizhe/work/wuji-hand-teleop-main（复件）/"
+            "src/input_devices/manus_input/manus_ros2/calibration"
+        ),
+    )
     left_urdf_default = EnvironmentVariable(
         "L20_LEFT_URDF",
         default_value=(
@@ -21,10 +28,7 @@ def generate_launch_description() -> LaunchDescription:
     )
     left_calibration_default = EnvironmentVariable(
         "MANUS_LEFT_CALIBRATION",
-        default_value=(
-            "/home/huangzizhe/Manus_L20_retarget_main_ascii/src/manus_ros2/"
-            "calibration/Calibration_left.mcal"
-        ),
+        default_value=PathJoinSubstitution([manus_calibration_root, "Calibration_left.mcal"]),
     )
     return LaunchDescription([
         DeclareLaunchArgument("start_manus_publisher", default_value="true"),
