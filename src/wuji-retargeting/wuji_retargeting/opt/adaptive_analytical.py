@@ -164,10 +164,10 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
             self.computed_link_names.index(name) for name in self.link1_names
         ]
         # The engineering 21-point chain uses link1 as the fixed CMC/root
-        # anchor, link3 as the MCP frame, and flex_link3 as the actual PIP
-        # frame. The root direction term intentionally compares MCP->PIP,
-        # not the short CMC->MCP offset.
-        self.root_mcp_indices = list(self.link3_indices)
+        # anchor. Root orientation is intentionally driven by the longer
+        # root-to-PIP vector (metacarpals -> middle), not by the approximately
+        # 2 mm metacarpals -> proximal joint-axis offset.
+        self.root_anchor_indices = list(self.link1_indices)
         self.root_pip_indices = [
             self.computed_link_names.index(name) for name in self.flex_link3_names
         ]
@@ -579,13 +579,13 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 * (diff_normed_tip[i] @ (J_task[i] - J_full_origin[i]))
             )
 
-        # Root direction uses the actual MCP->PIP frames. The metacarpals
-        # frame remains the fixed engineering root anchor; it is deliberately
-        # not used for this orientation vector.
+        # Root direction is driven by MANUS MCP->PIP orientation. The L20
+        # metacarpals frame is the fixed root anchor, while the middle frame
+        # provides an endpoint whose direction responds to both MCP axes.
         root_direction_loss, root_direction_grad = self._long_finger_root_direction_loss_and_grad(
-            positions[self.root_pip_indices] - positions[self.root_mcp_indices],
+            positions[self.root_pip_indices] - positions[self.root_anchor_indices],
             target_root_pip_vectors,
-            Js[self.root_pip_indices] - Js[self.root_mcp_indices],
+            Js[self.root_pip_indices] - Js[self.root_anchor_indices],
         )
         total_grad += root_direction_grad
 
