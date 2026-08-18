@@ -24,6 +24,10 @@ retarget:
   w_pos: 1.0
   w_dir: 2.0
   w_full_hand: 1.0
+  # Keep active long-finger MCP->PIP direction aligned with the palm-plane
+  # target. This is a gentle root-yaw preference; the L20 MCP roll limits
+  # remain authoritative and the thumb is intentionally excluded.
+  w_long_finger_root_yaw: 0.2
   # Wuji optimization is active only for thumb/index/middle. Ring/pinky are
   # overlaid from the MANUS Ergonomics calibration in the L20 controller.
   wuji_ik_fingers: [thumb, index, middle]
