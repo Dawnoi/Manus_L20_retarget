@@ -92,20 +92,20 @@ class ManusL20MujocoSim(Node):
         # frame. Defaulting this diagnostic path to 1.0 avoids visual phase lag;
         # the physical-hand controller retains its configured smoothing.
         self._retargeter.lp_filter.alpha = filter_alpha
-        if bool(finger_flexion_calibration) != bool(finger_yaw_calibration):
+        self._ergonomics_fingers = parse_ergonomics_fingers(ergonomics_fingers)
+        if self._ergonomics_fingers and bool(finger_flexion_calibration) != bool(finger_yaw_calibration):
             raise ValueError("both four-finger Ergonomics calibration files are required")
-        if (finger_flexion_calibration or finger_yaw_calibration) and not command_config:
+        if self._ergonomics_fingers and (finger_flexion_calibration or finger_yaw_calibration) and not command_config:
             raise ValueError("command_config is required for hybrid MuJoCo simulation")
         self._mapper = L20CommandMapper.from_yaml(command_config) if command_config else None
         if self._thumb_sim_mode != "angles" and self._mapper is None:
             raise ValueError("command_config is required for byte-mapped thumb simulation")
         self._four_finger = (
             FourFingerErgonomics.from_files(finger_flexion_calibration, finger_yaw_calibration)
-            if finger_flexion_calibration else None
+            if self._ergonomics_fingers and finger_flexion_calibration else None
         )
         self._root_gamma = max(0.05, float(root_gamma))
         self._tip_gamma = max(0.05, float(tip_gamma))
-        self._ergonomics_fingers = parse_ergonomics_fingers(ergonomics_fingers)
         self._model = mujoco.MjModel.from_xml_path(urdf_path)
         self._data = mujoco.MjData(self._model)
         try:
@@ -724,7 +724,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--ergonomics-fingers",
         default=",".join(DEFAULT_ERGONOMICS_FINGERS),
-        help="Comma-separated long fingers overridden by Ergonomics",
+        help="Comma-separated long fingers overridden by Ergonomics; empty keeps Wuji IK",
     )
     parser.add_argument(
         "--thumb-sim-mode",

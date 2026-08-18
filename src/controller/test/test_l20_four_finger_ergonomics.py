@@ -39,14 +39,12 @@ def test_ergonomics_owns_exactly_the_twelve_long_finger_slots():
     assert np.all(command[list(set(range(20)) - set(LONG_FINGER_SLOTS))] == 0)
 
 
-def test_default_overlay_keeps_index_and_middle_ik_bytes():
+def test_empty_overlay_keeps_all_wuji_ik_bytes():
     base = np.arange(20, dtype=np.uint8)
     four_finger = np.full(20, 200, dtype=np.uint8)
-    result = apply_four_finger_slots(base, four_finger)
-    assert DEFAULT_ERGONOMICS_FINGERS == ("ring", "pinky")
-    assert np.all(result[list(ergonomics_slots(("ring", "pinky")))] == 200)
-    assert np.array_equal(result[[1, 2, 6, 7, 16, 17]], base[[1, 2, 6, 7, 16, 17]])
-    assert np.array_equal(result[[0, 5, 10, 11, 12, 13, 14, 15]], base[[0, 5, 10, 11, 12, 13, 14, 15]])
+    assert DEFAULT_ERGONOMICS_FINGERS == ()
+    result = apply_four_finger_slots(base, four_finger, fingers=DEFAULT_ERGONOMICS_FINGERS)
+    assert np.array_equal(result, base)
 
 
 def test_overlay_can_explicitly_cover_all_four_long_fingers():
@@ -58,7 +56,8 @@ def test_overlay_can_explicitly_cover_all_four_long_fingers():
 
 def test_parse_ergonomics_fingers_rejects_invalid_or_duplicate_names():
     assert parse_ergonomics_fingers("ring,pinky") == ("ring", "pinky")
-    for value in ("thumb", "ring,ring", ""):
+    assert parse_ergonomics_fingers("") == ()
+    for value in ("thumb", "ring,ring"):
         try:
             parse_ergonomics_fingers(value)
         except ValueError:

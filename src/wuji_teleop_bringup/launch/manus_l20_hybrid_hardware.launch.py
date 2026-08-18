@@ -44,7 +44,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("manus_layout", default_value="metaglove_pro"),
         DeclareLaunchArgument("root_gamma", default_value="1.0"),
         DeclareLaunchArgument("tip_gamma", default_value="1.0"),
-        DeclareLaunchArgument("ergonomics_fingers", default_value="ring,pinky"),
+        DeclareLaunchArgument("ergonomics_fingers", default_value=""),
         DeclareLaunchArgument("debug_thumb_command", default_value="false"),
         DeclareLaunchArgument("thumb_zero_calibration", default_value=""),
         DeclareLaunchArgument("ergonomics_calibration_root", default_value=ergonomics_root),

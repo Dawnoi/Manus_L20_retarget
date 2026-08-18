@@ -17,14 +17,14 @@ The L20 integration change is intentionally small and explicit:
 
 ```yaml
 retarget:
-  wuji_ik_fingers: [thumb, index, middle]
+  wuji_ik_fingers: [thumb, index, middle, ring, pinky]
 ```
 
-The optimizer keeps one shared FK/optimization problem, while the mask removes
-ring and pinky from Wuji target losses and soft penalties. The L20 controller
-then supplies those two fingers from the calibrated MANUS Ergonomics command.
-The thumb remains on the configured Wuji full-hand path; no absolute path to
-the old checkout is needed at runtime.
+The optimizer keeps one shared FK/optimization problem. The L20 trial uses the
+full five-finger mask; the controller can still overlay ring and pinky from the
+calibrated MANUS Ergonomics command by passing
+`ergonomics_fingers:=ring,pinky`. The thumb remains on the configured Wuji
+full-hand path; no absolute path to the old checkout is needed at runtime.
 
 `third_party/wuji-retargeting-main` and `temp/wuji-retargeting-main` at the
 repository root are retained as reference snapshots. They are not imported

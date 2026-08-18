@@ -28,9 +28,9 @@ retarget:
   # target. This is a gentle root-yaw preference; the L20 MCP roll limits
   # remain authoritative and the thumb is intentionally excluded.
   w_long_finger_root_yaw: 0.2
-  # Wuji optimization is active only for thumb/index/middle. Ring/pinky are
-  # overlaid from the MANUS Ergonomics calibration in the L20 controller.
-  wuji_ik_fingers: [thumb, index, middle]
+  # Trial mode: all five fingers are solved by Wuji. Ergonomics overlay is
+  # disabled by the default empty ergonomics_fingers launch argument.
+  wuji_ik_fingers: [thumb, index, middle, ring, pinky]
   # Keep the calibrated thumb on its stable full-hand IK branch. Set true only
   # when intentionally testing Wuji's adaptive thumb pinch branch.
   pinch_thumb_enabled: false

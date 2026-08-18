@@ -4,7 +4,7 @@ This guide is the operator workflow for the left MANUS glove and left L20.
 The control path is:
 
 ```text
-MANUS -> Wuji thumb IK + four-finger Ergonomics -> L20 bytes -> MuJoCo or CAN L20
+MANUS -> Wuji all-finger IK -> L20 bytes -> MuJoCo or CAN L20
 ```
 
 The Qt glove calibration file is loaded automatically by every launch in this
@@ -41,9 +41,9 @@ python -c 'import wuji_retargeting; print(wuji_retargeting.__file__)'
 
 The printed path must contain `wuji-l20-retarget/install/`.
 
-The four Ergonomics calibration tables used at runtime are versioned under
-`src/controller/config/ergonomics`; the MuJoCo and hardware launches no longer
-read them from the local MANUS reference project. The Qt calibration tool is a
+The Ergonomics calibration tables remain available under
+`src/controller/config/ergonomics` for explicit fallback tests, but the default
+launch keeps all five fingers from Wuji IK. The Qt calibration tool is a
 separately licensed local dependency. If it is not copied into
 `Manus_L20_retarget-pick/`, set `MANUS_L20_CALIBRATION_UI_ROOT` to its existing
 licensed location before running `tools/run_calibration_ui.sh`.
@@ -89,15 +89,18 @@ ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
   thumb_sim_mode:=compare
 ```
 
-In `compare` mode, the white MuJoCo hand is the continuous Wuji-thumb path
-with four-finger Ergonomics. The magenta FK skeleton is the same command after
-conversion to L20 bytes and inverse conversion to joint angles. Large
-separation identifies byte-range clipping or byte mapping differences.
+In `compare` mode, the white MuJoCo hand is the continuous all-finger Wuji IK
+path. The magenta FK skeleton is the same command after conversion to L20
+bytes and inverse conversion to joint angles. Large separation identifies
+byte-range clipping or byte mapping differences.
+
+To explicitly restore the previous ring/pinky Ergonomics overlay for a
+comparison, add `ergonomics_fingers:=ring,pinky` to the launch command.
 
 Other modes:
 
 ```bash
-# Original continuous Wuji-thumb view.
+# Continuous all-finger Wuji view.
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
   thumb_sim_mode:=angles
 
@@ -140,8 +143,9 @@ ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
   debug_thumb_command:=false
 ```
 
-This launch uses Wuji IK for the thumb and Ergonomics targets for the four
-fingers. Its controller launch explicitly disables the command rate limiter.
+This launch uses Wuji IK for all five fingers by default. Its controller launch
+explicitly disables the command rate limiter. To test the previous hybrid
+path, add `ergonomics_fingers:=ring,pinky`.
 For qpos and byte diagnostics, change only the final launch argument:
 
 ```bash

@@ -1,4 +1,4 @@
-"""Launch MANUS -> thumb Wuji IK + four-finger Ergonomics command output."""
+"""Launch MANUS -> all-finger Wuji IK command output."""
 from __future__ import annotations
 
 from launch import LaunchDescription
@@ -38,7 +38,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("manus_layout", default_value="metaglove_pro"),
         DeclareLaunchArgument("root_gamma", default_value="1.0"),
         DeclareLaunchArgument("tip_gamma", default_value="1.0"),
-        DeclareLaunchArgument("ergonomics_fingers", default_value="ring,pinky"),
+        DeclareLaunchArgument("ergonomics_fingers", default_value=""),
         DeclareLaunchArgument("ergonomics_calibration_root", default_value=root),
         DeclareLaunchArgument("left_calibration_path", default_value=left_calibration_default),
         DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value=local_left_urdf)),

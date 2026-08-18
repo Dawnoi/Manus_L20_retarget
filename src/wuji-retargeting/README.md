@@ -5,11 +5,12 @@ controller. The importable source is kept under `wuji_retargeting/` and is
 installed by `colcon`; it is no longer loaded from a separate checkout under
 `/home/huangzizhe/下载/11/`.
 
-The L20 configuration enables Wuji's analytical optimizer for
-`thumb/index/middle` with `retarget.wuji_ik_fingers`. Ring and pinky are
-overlaid by the L20 Ergonomics adapter in `controller`. This mask is part of
-the vendored `AdaptiveOptimizerAnalytical` implementation and is therefore
-versioned with this workspace.
+The L20 trial configuration enables Wuji's analytical optimizer for all five
+fingers with `retarget.wuji_ik_fingers`. The L20 Ergonomics adapter remains
+available as an explicit overlay for ring/pinky fallback tests, but is empty by
+default in the launch files. This mask is part of the vendored
+`AdaptiveOptimizerAnalytical` implementation and is therefore versioned with
+this workspace.
 
 The package deliberately does not install or select a Python environment for
 Pinocchio/NLopt. Source the environment that provides those dependencies

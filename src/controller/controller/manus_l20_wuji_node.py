@@ -99,15 +99,15 @@ class ManusL20WujiNode(Node):
         self._command_limiter_enabled = command_limiter_enabled
         self._debug_thumb_command = debug_thumb_command
         self._last_thumb_debug_time = 0.0
-        if bool(finger_flexion_calibration) != bool(finger_yaw_calibration):
+        self._ergonomics_fingers = parse_ergonomics_fingers(ergonomics_fingers)
+        if self._ergonomics_fingers and bool(finger_flexion_calibration) != bool(finger_yaw_calibration):
             raise ValueError("both four-finger Ergonomics calibration files are required")
         self._four_finger = (
             FourFingerErgonomics.from_files(finger_flexion_calibration, finger_yaw_calibration)
-            if finger_flexion_calibration else None
+            if self._ergonomics_fingers and finger_flexion_calibration else None
         )
         self._root_gamma = max(0.05, float(root_gamma))
         self._tip_gamma = max(0.05, float(tip_gamma))
-        self._ergonomics_fingers = parse_ergonomics_fingers(ergonomics_fingers)
 
         self._latest_keypoints: Optional[np.ndarray] = None
         self._latest_four_finger_command: Optional[np.ndarray] = None
@@ -328,7 +328,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--ergonomics-fingers",
         default=",".join(DEFAULT_ERGONOMICS_FINGERS),
-        help="Comma-separated long fingers overridden by Ergonomics",
+        help="Comma-separated long fingers overridden by Ergonomics; empty keeps Wuji IK",
     )
     parser.add_argument("--disable-command-limiter", action="store_true")
     parser.add_argument("--thumb-zero-calibration")

@@ -39,7 +39,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("filter_alpha", default_value="1.0"),
         DeclareLaunchArgument("root_gamma", default_value="1.0"),
         DeclareLaunchArgument("tip_gamma", default_value="1.0"),
-        DeclareLaunchArgument("ergonomics_fingers", default_value="ring,pinky"),
+        DeclareLaunchArgument("ergonomics_fingers", default_value=""),
         DeclareLaunchArgument("thumb_sim_mode", default_value="angles"),
         DeclareLaunchArgument("ergonomics_calibration_root", default_value=ergonomics_root),
         DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value=local_left_urdf)),

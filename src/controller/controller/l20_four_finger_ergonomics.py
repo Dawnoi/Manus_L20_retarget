@@ -11,15 +11,19 @@ import yaml
 
 LONG_FINGER_SLOTS = (1, 2, 3, 4, 6, 7, 8, 9, 16, 17, 18, 19)
 LONG_FINGER_NAMES = ("index", "middle", "ring", "pinky")
-DEFAULT_ERGONOMICS_FINGERS = ("ring", "pinky")
+# Empty means that the Wuji IK command is kept for all long fingers. The
+# previous ring/pinky overlay remains available by passing it explicitly.
+DEFAULT_ERGONOMICS_FINGERS = ()
 
 
 def parse_ergonomics_fingers(value: str | Sequence[str]) -> tuple[str, ...]:
-    """Validate the long fingers whose L20 slots Ergonomics may override."""
+    """Validate long fingers whose L20 slots Ergonomics may override.
+
+    An empty value is valid and disables the overlay, leaving Wuji IK bytes
+    untouched for every long finger.
+    """
     entries = value.split(",") if isinstance(value, str) else value
     fingers = tuple(str(item).strip().lower() for item in entries if str(item).strip())
-    if not fingers:
-        raise ValueError("ergonomics fingers must contain at least one long finger")
     invalid = [finger for finger in fingers if finger not in LONG_FINGER_NAMES]
     if invalid or len(set(fingers)) != len(fingers):
         raise ValueError(
