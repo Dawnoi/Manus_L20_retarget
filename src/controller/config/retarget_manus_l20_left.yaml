@@ -13,16 +13,13 @@ optimizer:
     palm: hand_base_link
     fingers: [thumb, index, middle, ring, pinky]
     link1: ["thumb_metacarpals_base1", "{finger}_metacarpals", "{finger}_metacarpals", "{finger}_metacarpals", "{finger}_metacarpals"]
-    # L20 long-finger frames: metacarpals=MCP, middle=PIP, distal=DIP.
-    # The proximal frame is located at the MCP pitch axis and is not a PIP
-    # landmark; using it creates a second cyan point almost on top of MCP.
-    pip: ["thumb_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
-    dip: ["thumb_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal"]
+    # Engineering four-point chain: root/CMC, MCP, PIP, TIP. The L20 distal
+    # link is mechanically mimicked, so the 21-point DIP slot uses middle.
+    pip: ["thumb_middle", "{finger}_proximal", "{finger}_proximal", "{finger}_proximal", "{finger}_proximal"]
+    dip: ["thumb_distal", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
     tip: "{finger}_tip"
-  # The visual/target skeleton above uses anatomical 21-point landmarks. The
-  # optimizer's soft flexion penalties need the actual L20 coupled flex links.
-  # Keep this separate so changing the cyan skeleton's displayed points does
-  # not accidentally rewire the PIP/DIP joint-index logic.
+  # The engineering target slots above are intentionally separate from the
+  # actual L20 coupled flex links used by the optimizer's soft constraints.
   flex_link_naming:
     pip: ["thumb_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
     dip: ["thumb_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal"]

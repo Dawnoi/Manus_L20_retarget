@@ -236,9 +236,11 @@ class SkeletonDrawer:
 
         mp_to_robot = {0: palm}
         for k, finger in enumerate(fingers):
-            mp_to_robot[1 + 4 * k] = nm("link1", k, finger)  # MCP
-            mp_to_robot[2 + 4 * k] = nm("pip", k, finger)    # PIP
-            mp_to_robot[3 + 4 * k] = nm("dip", k, finger)    # DIP
+            # L20 configs may use an engineering root/MCP/PIP/TIP chain;
+            # keep the display mapping driven by the configured roles.
+            mp_to_robot[1 + 4 * k] = nm("link1", k, finger)
+            mp_to_robot[2 + 4 * k] = nm("pip", k, finger)
+            mp_to_robot[3 + 4 * k] = nm("dip", k, finger)
             mp_to_robot[4 + 4 * k] = nm("tip", k, finger)    # TIP
         # The MJCF often fuses the wrist into the root body and drops *_tip bodies,
         # so the MANO-frame body may be the configured palm (URDF) OR the root

@@ -614,9 +614,9 @@ class ManusL20MujocoSim(Node):
         points[0] = robot.get_link_pose(robot.get_link_index(prefix + names["palm"]))[:3, 3]
         for finger_index, finger in enumerate(names["fingers"]):
             start = 1 + 4 * finger_index
-            # Thumb is CMC/MCP/IP/TIP; long fingers are MCP/PIP/DIP/TIP.
-            # The FK layer retains the mcp_roll/yaw child frame (metacarpals)
-            # as its MCP definition. Cyan input offsets are handled upstream.
+            # The L20 engineering chain is root/CMC, MCP, PIP, TIP. The
+            # metacarpals frame is the fixed root anchor; the distal frame is
+            # omitted from the four-point target because it mimics PIP.
             roles = ("link1", "pip", "dip", "tip")
             for point_offset, role in enumerate(roles):
                 link_name = prefix + self._link_name_for_role(

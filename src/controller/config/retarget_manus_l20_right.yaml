@@ -13,9 +13,16 @@ optimizer:
     palm: hand_base_link
     fingers: [thumb, index, middle, ring, pinky]
     link1: [thumb_metacarpals, index_metacarpals, middle_metacarpals, ring_metacarpals, pinky_metacarpals]
+    # Engineering four-point chain: root/CMC, MCP, PIP, TIP. The L20 distal
+    # link is mechanically mimicked, so the 21-point DIP slot uses middle.
+    pip: [thumb_proximal, index_proximal, middle_proximal, ring_proximal, pinky_proximal]
+    dip: [thumb_distal, index_middle, middle_middle, ring_middle, pinky_middle]
+    tip: [thumb_tip, index_tip, middle_tip, ring_tip, pinky_tip]
+  # Keep soft flexion constraints on the actual L20 PIP/DIP frames, rather
+  # than the engineering display slots above.
+  flex_link_naming:
     pip: [thumb_proximal, index_middle, middle_middle, ring_middle, pinky_middle]
     dip: [thumb_distal, index_distal, middle_distal, ring_distal, pinky_distal]
-    tip: [thumb_tip, index_tip, middle_tip, ring_tip, pinky_tip]
 
 retarget:
   huber_delta: 2.0

@@ -163,6 +163,11 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         self.link1_indices = [
             self.computed_link_names.index(name) for name in self.link1_names
         ]
+        # The engineering 21-point chain uses link1 as the fixed CMC/root
+        # anchor, link3 as the MCP frame, and flex_link3 as the actual PIP
+        # frame. The root direction term intentionally compares MCP->PIP,
+        # not the short CMC->MCP offset.
+        self.root_mcp_indices = list(self.link3_indices)
         self.root_pip_indices = [
             self.computed_link_names.index(name) for name in self.flex_link3_names
         ]
@@ -574,14 +579,13 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 * (diff_normed_tip[i] @ (J_task[i] - J_full_origin[i]))
             )
 
-        # Root direction is evaluated in each finger's own MCP/CMC frame,
-        # rather than the full-hand origin used by FullHandVec. This makes the
-        # active MCP roll and pitch joints directly responsible for matching
-        # the MANUS MCP->PIP direction.
+        # Root direction uses the actual MCP->PIP frames. The metacarpals
+        # frame remains the fixed engineering root anchor; it is deliberately
+        # not used for this orientation vector.
         root_direction_loss, root_direction_grad = self._long_finger_root_direction_loss_and_grad(
-            positions[self.root_pip_indices] - positions[self.link1_indices],
+            positions[self.root_pip_indices] - positions[self.root_mcp_indices],
             target_root_pip_vectors,
-            Js[self.root_pip_indices] - Js[self.link1_indices],
+            Js[self.root_pip_indices] - Js[self.root_mcp_indices],
         )
         total_grad += root_direction_grad
 
