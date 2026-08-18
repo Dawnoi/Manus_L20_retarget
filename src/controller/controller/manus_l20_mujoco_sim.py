@@ -22,9 +22,11 @@ from std_msgs.msg import Float32MultiArray, UInt8MultiArray
 from .common import get_default_qos, get_package_config_path
 from .l20_command_mapper import L20CommandMapper
 from .l20_four_finger_ergonomics import (
+    DEFAULT_ERGONOMICS_FINGERS,
     LONG_FINGER_SLOTS,
     FourFingerErgonomics,
     apply_four_finger_slots,
+    parse_ergonomics_fingers,
 )
 from .l20_geometry import L20RetargetGeometry
 from .manus_landmarks import (
@@ -61,6 +63,7 @@ class ManusL20MujocoSim(Node):
         finger_yaw_calibration: Optional[str] = None,
         root_gamma: float = 1.0,
         tip_gamma: float = 1.0,
+        ergonomics_fingers: tuple[str, ...] = DEFAULT_ERGONOMICS_FINGERS,
         sim_command_topic: Optional[str] = None,
         thumb_sim_mode: str = "angles",
     ) -> None:
@@ -102,6 +105,7 @@ class ManusL20MujocoSim(Node):
         )
         self._root_gamma = max(0.05, float(root_gamma))
         self._tip_gamma = max(0.05, float(tip_gamma))
+        self._ergonomics_fingers = parse_ergonomics_fingers(ergonomics_fingers)
         self._model = mujoco.MjModel.from_xml_path(urdf_path)
         self._data = mujoco.MjData(self._model)
         try:
@@ -197,6 +201,9 @@ class ManusL20MujocoSim(Node):
         self._latest_keypoints: Optional[np.ndarray] = None
         self._latest_four_finger_command: Optional[np.ndarray] = None
         self._latest_native_manus_keypoints: Optional[np.ndarray] = None
+        # Keep the optimizer's temporal prior aligned with the final hybrid
+        # pose that MuJoCo displays (IK + Ergonomics + byte inversion).
+        self._last_fused_qpos: Optional[np.ndarray] = None
         self._overlay_native_manus_keypoints: Optional[np.ndarray] = None
         self._overlay_keypoints: Optional[np.ndarray] = None
         self._overlay_scaled_keypoints: Optional[np.ndarray] = None
@@ -224,6 +231,7 @@ class ManusL20MujocoSim(Node):
             f"Wuji independent_qpos={len(self._retargeter.optimizer.robot.dof_joint_names)}, "
             f"filter_alpha={filter_alpha:.2f}, "
             f"four_finger_ergonomics={'enabled' if self._four_finger else 'disabled'}, "
+            f"ergonomics_fingers={self._ergonomics_fingers if self._four_finger else 'disabled'}, "
             f"thumb_sim_mode={self._thumb_sim_mode}"
         )
 
@@ -271,7 +279,10 @@ class ManusL20MujocoSim(Node):
             overlay_scaled_keypoints = self._geometry.full_hand_target_keypoints(overlay_keypoints)
             # Drive the MuJoCo L20 with the same L20-length target skeleton
             # that is drawn as the cyan overlay.
-            qpos = self._retargeter.optimizer.solve(overlay_scaled_keypoints)
+            qpos = self._retargeter.optimizer.solve(
+                overlay_scaled_keypoints,
+                last_qpos=self._last_fused_qpos,
+            )
             qpos = self._retargeter.lp_filter.next(qpos)
 
             command = None
@@ -280,7 +291,11 @@ class ManusL20MujocoSim(Node):
             if self._four_finger is not None:
                 if four_finger_command is None:
                     raise ValueError("MANUS frame has no usable four-finger Ergonomics data")
-                command = apply_four_finger_slots(command, four_finger_command)
+                command = apply_four_finger_slots(
+                    command,
+                    four_finger_command,
+                    fingers=self._ergonomics_fingers,
+                )
 
             if command is None:
                 angle_qpos = qpos
@@ -297,6 +312,8 @@ class ManusL20MujocoSim(Node):
                     qpos, command, include_thumb=True
                 )
                 self._publish_sim_command(command)
+
+            self._last_fused_qpos = np.asarray(byte_qpos, dtype=np.float64).copy()
 
             if self._thumb_sim_mode == "l20_bytes":
                 simulated_qpos = byte_qpos
@@ -343,8 +360,9 @@ class ManusL20MujocoSim(Node):
     ) -> np.ndarray:
         """Invert L20 command bytes into the MuJoCo independent qpos vector.
 
-        With ``include_thumb=False``, this preserves the original continuous
-        Wuji thumb behavior and applies only four-finger Ergonomics bytes.
+        With ``include_thumb=False``, this preserves the continuous Wuji thumb
+        behavior and reconstructs the final long-finger command bytes. Those
+        bytes contain IK for index/middle and Ergonomics for ring/pinky.
         With ``include_thumb=True``, every mapped L20 joint is reconstructed
         from its actual 8-bit command value for a hardware-faithful preview.
         """
@@ -704,6 +722,11 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--root-gamma", type=float, default=1.0)
     parser.add_argument("--tip-gamma", type=float, default=1.0)
     parser.add_argument(
+        "--ergonomics-fingers",
+        default=",".join(DEFAULT_ERGONOMICS_FINGERS),
+        help="Comma-separated long fingers overridden by Ergonomics",
+    )
+    parser.add_argument(
         "--thumb-sim-mode",
         choices=("angles", "l20_bytes", "compare"),
         default="angles",
@@ -754,6 +777,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         finger_yaw_calibration=args.finger_yaw_calibration,
         root_gamma=args.root_gamma,
         tip_gamma=args.tip_gamma,
+        ergonomics_fingers=parse_ergonomics_fingers(args.ergonomics_fingers),
         sim_command_topic=args.sim_command_topic,
         thumb_sim_mode=args.thumb_sim_mode,
     )

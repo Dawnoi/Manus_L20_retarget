@@ -24,6 +24,12 @@ retarget:
   w_pos: 1.0
   w_dir: 2.0
   w_full_hand: 1.0
+  # Wuji optimization is active only for thumb/index/middle. Ring/pinky are
+  # overlaid from the MANUS Ergonomics calibration in the L20 controller.
+  wuji_ik_fingers: [thumb, index, middle]
+  # Keep the calibrated thumb on its stable full-hand IK branch. Set true only
+  # when intentionally testing Wuji's adaptive thumb pinch branch.
+  pinch_thumb_enabled: false
   scaling: 1.0
   # L20 is mechanically coupled. Do not add Wuji's generic PIP/DIP loss.
   w_couple: 0.0

@@ -3,13 +3,43 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 import yaml
 
 
 LONG_FINGER_SLOTS = (1, 2, 3, 4, 6, 7, 8, 9, 16, 17, 18, 19)
+LONG_FINGER_NAMES = ("index", "middle", "ring", "pinky")
+DEFAULT_ERGONOMICS_FINGERS = ("ring", "pinky")
+
+
+def parse_ergonomics_fingers(value: str | Sequence[str]) -> tuple[str, ...]:
+    """Validate the long fingers whose L20 slots Ergonomics may override."""
+    entries = value.split(",") if isinstance(value, str) else value
+    fingers = tuple(str(item).strip().lower() for item in entries if str(item).strip())
+    if not fingers:
+        raise ValueError("ergonomics fingers must contain at least one long finger")
+    invalid = [finger for finger in fingers if finger not in LONG_FINGER_NAMES]
+    if invalid or len(set(fingers)) != len(fingers):
+        raise ValueError(
+            "ergonomics fingers must be unique entries from "
+            f"{LONG_FINGER_NAMES}, got {fingers!r}"
+        )
+    return fingers
+
+
+def ergonomics_slots(fingers: str | Sequence[str]) -> tuple[int, ...]:
+    """Return root, yaw, and tip slots for the selected long fingers."""
+    return tuple(
+        slot
+        for finger in parse_ergonomics_fingers(fingers)
+        for slot in (
+            1 + LONG_FINGER_NAMES.index(finger),
+            6 + LONG_FINGER_NAMES.index(finger),
+            16 + LONG_FINGER_NAMES.index(finger),
+        )
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,12 +119,19 @@ class FourFingerErgonomics:
         return result
 
 
-def apply_four_finger_slots(thumb_command: np.ndarray, ergonomics_command: np.ndarray) -> np.ndarray:
-    result = np.asarray(thumb_command, dtype=np.uint8).copy()
+def apply_four_finger_slots(
+    ik_command: np.ndarray,
+    ergonomics_command: np.ndarray,
+    *,
+    fingers: str | Sequence[str] = DEFAULT_ERGONOMICS_FINGERS,
+) -> np.ndarray:
+    """Overlay Ergonomics only for the selected long fingers onto IK bytes."""
+    result = np.asarray(ik_command, dtype=np.uint8).copy()
     source = np.asarray(ergonomics_command, dtype=np.uint8)
     if result.shape != (20,) or source.shape != (20,):
         raise ValueError("L20 commands must have shape (20,)")
-    result[list(LONG_FINGER_SLOTS)] = source[list(LONG_FINGER_SLOTS)]
+    slots = ergonomics_slots(fingers)
+    result[list(slots)] = source[list(slots)]
     return result
 
 

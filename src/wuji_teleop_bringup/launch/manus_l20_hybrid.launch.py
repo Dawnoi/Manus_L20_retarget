@@ -35,6 +35,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("manus_layout", default_value="metaglove_pro"),
         DeclareLaunchArgument("root_gamma", default_value="1.0"),
         DeclareLaunchArgument("tip_gamma", default_value="1.0"),
+        DeclareLaunchArgument("ergonomics_fingers", default_value="ring,pinky"),
         DeclareLaunchArgument("ergonomics_calibration_root", default_value=root),
         DeclareLaunchArgument("left_calibration_path", default_value=left_calibration_default),
         DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value="/home/huangzizhe/下载/linkerhand_L20_V10.1--URDF_1785310008741/linkerhand_L20_V10.1_left.urdf/urdf/linkerhand_L20v10.1_left_wuji_compatible.urdf")),
@@ -60,6 +61,7 @@ def generate_launch_description() -> LaunchDescription:
                 "--control-rate", LaunchConfiguration("control_rate"), "--finger-flexion-calibration", PathJoinSubstitution([LaunchConfiguration("ergonomics_calibration_root"), "finger_flexion_ergonomics_left_calibration.yaml"]),
                 "--finger-yaw-calibration", PathJoinSubstitution([LaunchConfiguration("ergonomics_calibration_root"), "finger_yaw_ergonomics_left_calibration.yaml"]),
                 "--root-gamma", LaunchConfiguration("root_gamma"), "--tip-gamma", LaunchConfiguration("tip_gamma"),
+                "--ergonomics-fingers", LaunchConfiguration("ergonomics_fingers"),
             ],
         ),
     ])
