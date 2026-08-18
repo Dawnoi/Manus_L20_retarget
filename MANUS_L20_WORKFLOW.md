@@ -24,13 +24,10 @@ Run this after pulling code or changing controller/launch files:
 
 ```bash
 cd '/home/huangzizhe/work/wuji-l20-retarget'
-source /opt/ros/humble/setup.bash
-source /home/huangzizhe/ManusSDK_v3.1.1/ROS2/install/setup.bash
-
-colcon build \
-  --packages-select wuji_retargeting manus_ros2_msgs manus_ros2 controller wuji_teleop_bringup \
-  --symlink-install \
-  --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
+env PATH=/usr/bin:/bin:/usr/sbin:/sbin bash -c '
+  source /opt/ros/humble/setup.bash
+  colcon build --symlink-install --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
+'
 ```
 
 The Wuji optimizer is built from `src/wuji-retargeting`. After sourcing the
@@ -38,7 +35,8 @@ workspace, verify that Python is using the installed package rather than the
 old external checkout:
 
 ```bash
-python3 -c 'import wuji_retargeting; print(wuji_retargeting.__file__)'
+source tools/setup_xr_env.sh
+python -c 'import wuji_retargeting; print(wuji_retargeting.__file__)'
 ```
 
 The printed path must contain `wuji-l20-retarget/install/`.
@@ -57,9 +55,7 @@ paired. Stop any previous simulation or L20 launch first.
 
 ```bash
 cd '/home/huangzizhe/work/wuji-l20-retarget'
-source /opt/ros/humble/setup.bash
-source /home/huangzizhe/ManusSDK_v3.1.1/ROS2/install/setup.bash
-source install/setup.bash
+source tools/setup_xr_env.sh
 
 ./tools/run_calibration_ui.sh
 ```
@@ -87,9 +83,7 @@ Use the comparison mode before sending commands to the physical hand:
 
 ```bash
 cd '/home/huangzizhe/work/wuji-l20-retarget'
-source /opt/ros/humble/setup.bash
-source /home/huangzizhe/ManusSDK_v3.1.1/ROS2/install/setup.bash
-source install/setup.bash
+source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
   thumb_sim_mode:=compare
@@ -138,9 +132,7 @@ Start the real hand only after the MuJoCo result is acceptable:
 
 ```bash
 cd '/home/huangzizhe/work/wuji-l20-retarget'
-source /opt/ros/humble/setup.bash
-source /home/huangzizhe/ManusSDK_v3.1.1/ROS2/install/setup.bash
-source install/setup.bash
+source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
   enable_l20_hardware:=true \

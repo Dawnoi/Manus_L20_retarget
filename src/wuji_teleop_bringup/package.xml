@@ -19,6 +19,7 @@
   <!-- Package dependencies -->
   <exec_depend>manus_ros2</exec_depend>
   <exec_depend>l20_driver</exec_depend>
+  <exec_depend>l20_description</exec_depend>
   <exec_depend>controller</exec_depend>
   <exec_depend>wujihand_output</exec_depend>
   <exec_depend>tianji_world_output</exec_depend>

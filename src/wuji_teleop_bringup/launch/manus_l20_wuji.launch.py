@@ -11,6 +11,7 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("controller")
+    l20_description_share = FindPackageShare("l20_description")
     project_root = EnvironmentVariable(
         "WUJI_L20_ROOT", default_value="/home/huangzizhe/work/wuji-l20-retarget"
     )
@@ -26,6 +27,10 @@ def generate_launch_description() -> LaunchDescription:
     right_command_default = PathJoinSubstitution(
         [controller_share, "config", "l20_command_right.yaml"]
     )
+    local_left_urdf = PathJoinSubstitution(
+        [l20_description_share, "urdf", "linkerhand_L20v10.1_left_wuji_compatible.urdf"]
+    )
+    local_sdk_root = PathJoinSubstitution([project_root, "vendor", "l20_sdk"])
 
     arguments = [
         DeclareLaunchArgument("start_manus_publisher", default_value="true"),
@@ -41,10 +46,7 @@ def generate_launch_description() -> LaunchDescription:
             "l20_sdk_root",
             default_value=EnvironmentVariable(
                 "L20_SDK_ROOT",
-                default_value=(
-                    "/home/huangzizhe/ManusSDK_v3.1.1/l20_thumb_ik/"
-                    "third_party/linkerhand-python-sdk"
-                ),
+                default_value=local_sdk_root,
             ),
         ),
         # Select the vendor SDK's L20 CAN protocol. G20 is a different
@@ -62,7 +64,7 @@ def generate_launch_description() -> LaunchDescription:
             default_value=EnvironmentVariable(
                 "PIN_CMEEL_PREFIX",
                 default_value=(
-                    "/home/huangzizhe/.conda/envs/dex-retargeting/"
+                    "/home/huangzizhe/.conda/envs/xr/"
                     "lib/python3.10/site-packages/cmeel.prefix"
                 ),
             ),
@@ -72,7 +74,7 @@ def generate_launch_description() -> LaunchDescription:
             default_value=EnvironmentVariable(
                 "CONDA_RETARGET_SITE",
                 default_value=(
-                    "/home/huangzizhe/.conda/envs/dex-retargeting/"
+                    "/home/huangzizhe/.conda/envs/xr/"
                     "lib/python3.10/site-packages"
                 ),
             ),
@@ -82,22 +84,16 @@ def generate_launch_description() -> LaunchDescription:
             "l20_left_urdf",
             default_value=EnvironmentVariable(
                 "L20_LEFT_URDF",
-                default_value=(
-                    "/home/huangzizhe/下载/linkerhand_L20_V10.1--URDF_1785310008741/"
-                    "linkerhand_L20_V10.1_left.urdf/urdf/"
-                    "linkerhand_L20v10.1_left_wuji_compatible.urdf"
-                ),
+                default_value=local_left_urdf,
             ),
         ),
         DeclareLaunchArgument(
             "l20_right_urdf",
             default_value=EnvironmentVariable(
                 "L20_RIGHT_URDF",
-                default_value=(
-                    "/home/huangzizhe/下载/linkerhand_L20_V10.1--URDF_1785310008741/"
-                    "linkerhand_L20_V10.1_right.urdf/urdf/"
-                    "linkerhand_L20v10.1_right.urdf"
-                ),
+                # No right-hand L20 URDF is available in this local vendor
+                # snapshot. Pass l20_right_urdf explicitly when enabling it.
+                default_value="",
             ),
         ),
         DeclareLaunchArgument("left_retarget_config", default_value=left_retarget_default),

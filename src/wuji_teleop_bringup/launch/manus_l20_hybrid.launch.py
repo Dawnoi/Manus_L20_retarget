@@ -11,6 +11,7 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("controller")
+    l20_description_share = FindPackageShare("l20_description")
     project_root = EnvironmentVariable(
         "WUJI_L20_ROOT", default_value="/home/huangzizhe/work/wuji-l20-retarget"
     )
@@ -28,6 +29,9 @@ def generate_launch_description() -> LaunchDescription:
         "MANUS_L20_ERGONOMICS_ROOT",
         default_value=PathJoinSubstitution([controller_share, "config", "ergonomics"]),
     )
+    local_left_urdf = PathJoinSubstitution(
+        [l20_description_share, "urdf", "linkerhand_L20v10.1_left_wuji_compatible.urdf"]
+    )
     return LaunchDescription([
         DeclareLaunchArgument("start_manus_publisher", default_value="true"),
         DeclareLaunchArgument("control_rate", default_value="60.0"),
@@ -37,10 +41,10 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("ergonomics_fingers", default_value="ring,pinky"),
         DeclareLaunchArgument("ergonomics_calibration_root", default_value=root),
         DeclareLaunchArgument("left_calibration_path", default_value=left_calibration_default),
-        DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value="/home/huangzizhe/下载/linkerhand_L20_V10.1--URDF_1785310008741/linkerhand_L20_V10.1_left.urdf/urdf/linkerhand_L20v10.1_left_wuji_compatible.urdf")),
+        DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value=local_left_urdf)),
         DeclareLaunchArgument("wuji_pythonpath", default_value=EnvironmentVariable("WUJI_RETARGETING_PYTHONPATH", default_value="")),
-        DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages/cmeel.prefix")),
-        DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages")),
+        DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages/cmeel.prefix")),
+        DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages")),
         Node(
             package="manus_ros2", executable="manus_data_publisher", output="screen",
             condition=IfCondition(LaunchConfiguration("start_manus_publisher")),

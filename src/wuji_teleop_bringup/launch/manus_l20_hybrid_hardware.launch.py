@@ -11,6 +11,7 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("controller")
+    l20_description_share = FindPackageShare("l20_description")
     project_root = EnvironmentVariable(
         "WUJI_L20_ROOT", default_value="/home/huangzizhe/work/wuji-l20-retarget"
     )
@@ -28,6 +29,10 @@ def generate_launch_description() -> LaunchDescription:
         "MANUS_L20_ERGONOMICS_ROOT",
         default_value=PathJoinSubstitution([controller_share, "config", "ergonomics"]),
     )
+    local_left_urdf = PathJoinSubstitution(
+        [l20_description_share, "urdf", "linkerhand_L20v10.1_left_wuji_compatible.urdf"]
+    )
+    local_sdk_root = PathJoinSubstitution([project_root, "vendor", "l20_sdk"])
     return LaunchDescription([
         DeclareLaunchArgument("start_manus_publisher", default_value="true"),
         DeclareLaunchArgument("start_controller", default_value="true"),
@@ -43,12 +48,12 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("debug_thumb_command", default_value="false"),
         DeclareLaunchArgument("thumb_zero_calibration", default_value=""),
         DeclareLaunchArgument("ergonomics_calibration_root", default_value=ergonomics_root),
-        DeclareLaunchArgument("l20_sdk_root", default_value=EnvironmentVariable("L20_SDK_ROOT", default_value="/home/huangzizhe/ManusSDK_v3.1.1/l20_thumb_ik/third_party/linkerhand-python-sdk")),
-        DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value="/home/huangzizhe/下载/linkerhand_L20_V10.1--URDF_1785310008741/linkerhand_L20_V10.1_left.urdf/urdf/linkerhand_L20v10.1_left_wuji_compatible.urdf")),
+        DeclareLaunchArgument("l20_sdk_root", default_value=EnvironmentVariable("L20_SDK_ROOT", default_value=local_sdk_root)),
+        DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value=local_left_urdf)),
         DeclareLaunchArgument("left_calibration_path", default_value=left_calibration_default),
         DeclareLaunchArgument("wuji_pythonpath", default_value=EnvironmentVariable("WUJI_RETARGETING_PYTHONPATH", default_value="")),
-        DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages/cmeel.prefix")),
-        DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages")),
+        DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages/cmeel.prefix")),
+        DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages")),
         Node(
             package="manus_ros2", executable="manus_data_publisher", name="manus_data_publisher",
             output="screen", emulate_tty=True,

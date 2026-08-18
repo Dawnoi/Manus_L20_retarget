@@ -11,6 +11,7 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("controller")
+    l20_description_share = FindPackageShare("l20_description")
     project_root = EnvironmentVariable(
         "WUJI_L20_ROOT", default_value="/home/huangzizhe/work/wuji-l20-retarget"
     )
@@ -22,10 +23,8 @@ def generate_launch_description() -> LaunchDescription:
     )
     left_urdf_default = EnvironmentVariable(
         "L20_LEFT_URDF",
-        default_value=(
-            "/home/huangzizhe/下载/linkerhand_L20_V10.1--URDF_1785310008741/"
-            "linkerhand_L20_V10.1_left.urdf/urdf/"
-            "linkerhand_L20v10.1_left_wuji_compatible.urdf"
+        default_value=PathJoinSubstitution(
+            [l20_description_share, "urdf", "linkerhand_L20v10.1_left_wuji_compatible.urdf"]
         ),
     )
     left_calibration_default = EnvironmentVariable(
@@ -52,7 +51,7 @@ def generate_launch_description() -> LaunchDescription:
             "mujoco_pythonpath",
             default_value=EnvironmentVariable(
                 "MUJOCO_PYTHONPATH",
-                default_value="/home/huangzizhe/.local/lib/python3.10/site-packages",
+                default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages",
             ),
         ),
         DeclareLaunchArgument(
@@ -67,7 +66,7 @@ def generate_launch_description() -> LaunchDescription:
             default_value=EnvironmentVariable(
                 "PIN_CMEEL_PREFIX",
                 default_value=(
-                    "/home/huangzizhe/.conda/envs/dex-retargeting/"
+                    "/home/huangzizhe/.conda/envs/xr/"
                     "lib/python3.10/site-packages/cmeel.prefix"
                 ),
             ),
@@ -77,7 +76,7 @@ def generate_launch_description() -> LaunchDescription:
             default_value=EnvironmentVariable(
                 "CONDA_RETARGET_SITE",
                 default_value=(
-                    "/home/huangzizhe/.conda/envs/dex-retargeting/"
+                    "/home/huangzizhe/.conda/envs/xr/"
                     "lib/python3.10/site-packages"
                 ),
             ),

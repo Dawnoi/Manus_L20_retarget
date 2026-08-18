@@ -47,13 +47,7 @@ launching.  The following combination has been verified with ROS Humble,
 NumPy 2.2.6, and `pin 4.0.0`:
 
 ```bash
-source /opt/ros/humble/setup.bash
-source install/setup.bash
-export PIN_CMEEL_PREFIX=/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages/cmeel.prefix
-export CONDA_RETARGET_SITE=/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages
-export PYTHONNOUSERSITE=1
-export PYTHONPATH="$PIN_CMEEL_PREFIX/lib/python3.10/site-packages:$CONDA_RETARGET_SITE:${PYTHONPATH:-}"
-export LD_LIBRARY_PATH="$PIN_CMEEL_PREFIX/lib:$LD_LIBRARY_PATH"
+source tools/setup_xr_env.sh
 ```
 
 The workspace now installs its own `wuji_retargeting` package.  No external

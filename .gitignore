@@ -79,6 +79,13 @@ Manus_L20_retarget-pick/
 temp/
 third_party/
 
+# Local L20 hardware vendor assets. These are installed on the target machine
+# for runtime use, but are not published without redistribution permission.
+vendor/l20_sdk/
+src/l20_driver/
+src/l20_description/urdf/*.urdf
+src/l20_description/meshes/
+
 # The vendored Wuji package keeps the full upstream description locally for
 # reference, but only the Wuji Hand body URDF/MJCF/mesh assets belong in this
 # repository.  The remaining Hand2, glove, CAD and USD assets total hundreds
