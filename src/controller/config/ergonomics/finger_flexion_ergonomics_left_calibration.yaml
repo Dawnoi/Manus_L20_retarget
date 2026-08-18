@@ -1,0 +1,129 @@
+schema: manus_l20.finger_flexion_ergonomics.v1
+finger_order:
+- index
+- middle
+- ring
+- pinky
+source: ergonomics
+root_ergonomics_keys:
+- IndexMCPStretch
+- MiddleMCPStretch
+- RingMCPStretch
+- PinkyMCPStretch
+tip_ergonomics_key_groups:
+- - IndexPIPStretch
+  - IndexDIPStretch
+- - MiddlePIPStretch
+  - MiddleDIPStretch
+- - RingPIPStretch
+  - RingDIPStretch
+- - PinkyPIPStretch
+  - PinkyDIPStretch
+command:
+  open_command:
+  - 255    # 0  Thumb Base / 拇指根部弯曲
+  - 255    # 1  Index Finger Base / 食指根部弯曲
+  - 255    # 2  Middle Finger Base / 中指根部弯曲
+  - 255    # 3  Ring Finger Base / 无名指根部弯曲
+  - 255    # 4  Pinky Finger Base / 小指根部弯曲
+  - 150    # 5  Thumb Roll / 拇指 roll
+  - 163    # 6  Index Finger Yaw / 食指侧摆
+  - 129    # 7  Middle Finger Yaw / 中指侧摆
+  - 86     # 8  Ring Finger Yaw / 无名指侧摆
+  - 62     # 9  Pinky Finger Yaw / 小指侧摆
+  - 255    # 10 Thumb Yaw / 拇指 yaw
+  - 255    # 11 Reserved / 保留位
+  - 255    # 12 Reserved / 保留位
+  - 255    # 13 Reserved / 保留位
+  - 255    # 14 Reserved / 保留位
+  - 220    # 15 Thumb Tip / 拇指指尖弯曲
+  - 255    # 16 Index Finger Tip / 食指指尖弯曲
+  - 255    # 17 Middle Finger Tip / 中指指尖弯曲
+  - 255    # 18 Ring Finger Tip / 无名指指尖弯曲
+  - 255    # 19 Pinky Finger Tip / 小指指尖弯曲
+  four_finger_closed_command:
+  - 160    # 0  Thumb Base / 拇指根部弯曲
+  - 13     # 1  Index Finger Base / 食指根部弯曲
+  - 0      # 2  Middle Finger Base / 中指根部弯曲
+  - 5      # 3  Ring Finger Base / 无名指根部弯曲
+  - 15     # 4  Pinky Finger Base / 小指根部弯曲
+  - 128    # 5  Thumb Roll / 拇指 roll
+  - 128    # 6  Index Finger Yaw / 食指侧摆
+  - 128    # 7  Middle Finger Yaw / 中指侧摆
+  - 128    # 8  Ring Finger Yaw / 无名指侧摆
+  - 128    # 9  Pinky Finger Yaw / 小指侧摆
+  - 255    # 10 Thumb Yaw / 拇指 yaw
+  - 255    # 11 Reserved / 保留位
+  - 255    # 12 Reserved / 保留位
+  - 255    # 13 Reserved / 保留位
+  - 255    # 14 Reserved / 保留位
+  - 110    # 15 Thumb Tip / 拇指指尖弯曲
+  - 12     # 16 Index Finger Tip / 食指指尖弯曲
+  - 12     # 17 Middle Finger Tip / 中指指尖弯曲
+  - 2      # 18 Ring Finger Tip / 无名指指尖弯曲
+  - 9      # 19 Pinky Finger Tip / 小指指尖弯曲
+samples:
+  natural_open:
+    root_value:
+    - -10.963222
+    - -10.488067
+    - -5.225396
+    - 12.803886
+    tip_value:
+    - -7.58822
+    - -13.844723
+    - -6.285515
+    - -12.234481
+    ergonomics:
+      IndexDIPStretch: -7.445118
+      IndexMCPStretch: -10.963222
+      IndexPIPStretch: -0.143102
+      IndexSpread: 13.494207
+      MiddleDIPStretch: -13.444959
+      MiddleMCPStretch: -10.488067
+      MiddlePIPStretch: -0.399764
+      MiddleSpread: 1.753269
+      PinkyDIPStretch: -12.074202
+      PinkyMCPStretch: 12.803886
+      PinkyPIPStretch: -0.160279
+      PinkySpread: -24.423385
+      RingDIPStretch: -6.110186
+      RingMCPStretch: -5.225396
+      RingPIPStretch: -0.175329
+      RingSpread: -5.916903
+      ThumbDIPStretch: -27.388073
+      ThumbMCPSpread: 1.468706
+      ThumbMCPStretch: 48.486652
+      ThumbPIPStretch: 0.069057
+  four_finger_fist:
+    root_value:
+    - 65.447287
+    - 73.620749
+    - 73.136924
+    - 66.372287
+    tip_value:
+    - 137.992597
+    - 154.209775
+    - 161.747085
+    - 125.32298
+    ergonomics:
+      IndexDIPStretch: 17.399799
+      IndexMCPStretch: 65.447287
+      IndexPIPStretch: 120.592798
+      IndexSpread: 2.649096
+      MiddleDIPStretch: 40.782766
+      MiddleMCPStretch: 73.620749
+      MiddlePIPStretch: 113.427009
+      MiddleSpread: -8.097445
+      PinkyDIPStretch: 40.894265
+      PinkyMCPStretch: 66.372287
+      PinkyPIPStretch: 84.428715
+      PinkySpread: -20.100864
+      RingDIPStretch: 59.659642
+      RingMCPStretch: 73.136924
+      RingPIPStretch: 102.087443
+      RingSpread: -2.431663
+      ThumbDIPStretch: -15.020349
+      ThumbMCPSpread: 1.897745
+      ThumbMCPStretch: 39.373633
+      ThumbPIPStretch: -0.013736

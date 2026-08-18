@@ -81,8 +81,8 @@ retarget:
   # Per-long-finger 3D rotation around each MCP root, degrees. Use y to tune
   # each cyan finger's up/down pitch independently after the global rotation.
   long_finger_rotation_deg:
-    index:  {x: 0.0, y: 0.0, z: 10.0}
-    middle: {x: 0.0, y: 0.0, z: 15.0}
+    index:  {x: 0.0, y: 0.0, z: -10.0}
+    middle: {x: 0.0, y: 0.0, z: 0.0}
     ring:   {x: 0.0, y: 0.0, z: 0.0}
     pinky:  {x: 0.0, y: 0.0, z: 0.0}
   # Rotate the whole thumb chain around the wrist, changing wrist->CMC angle.

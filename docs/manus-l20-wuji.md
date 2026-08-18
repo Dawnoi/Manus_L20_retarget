@@ -49,13 +49,16 @@ NumPy 2.2.6, and `pin 4.0.0`:
 ```bash
 source /opt/ros/humble/setup.bash
 source install/setup.bash
-export WUJI_RETARGETING_ROOT=/absolute/path/wuji-retargeting-main
 export PIN_CMEEL_PREFIX=/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages/cmeel.prefix
 export CONDA_RETARGET_SITE=/home/huangzizhe/.conda/envs/dex-retargeting/lib/python3.10/site-packages
 export PYTHONNOUSERSITE=1
-export PYTHONPATH="$PIN_CMEEL_PREFIX/lib/python3.10/site-packages:$CONDA_RETARGET_SITE:$WUJI_RETARGETING_ROOT:$PYTHONPATH"
+export PYTHONPATH="$PIN_CMEEL_PREFIX/lib/python3.10/site-packages:$CONDA_RETARGET_SITE:${PYTHONPATH:-}"
 export LD_LIBRARY_PATH="$PIN_CMEEL_PREFIX/lib:$LD_LIBRARY_PATH"
 ```
+
+The workspace now installs its own `wuji_retargeting` package.  No external
+Wuji source checkout is required.  `WUJI_RETARGETING_PYTHONPATH` remains an
+optional launch override for testing a separate checkout.
 
 Do not globally remove ROS `LD_LIBRARY_PATH` when launching ROS nodes.  That is
 useful only for isolated Pinocchio diagnostics; for the live node, prepend the

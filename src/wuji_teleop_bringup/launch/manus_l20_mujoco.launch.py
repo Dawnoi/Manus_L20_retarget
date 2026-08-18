@@ -11,11 +11,13 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("controller")
+    project_root = EnvironmentVariable(
+        "WUJI_L20_ROOT", default_value="/home/huangzizhe/work/wuji-l20-retarget"
+    )
     manus_calibration_root = EnvironmentVariable(
         "MANUS_CALIBRATION_DIR",
-        default_value=(
-            "/home/huangzizhe/work/wuji-hand-teleop-main（复件）/"
-            "src/input_devices/manus_input/manus_ros2/calibration"
+        default_value=PathJoinSubstitution(
+            [project_root, "src", "input_devices", "manus_input", "manus_ros2", "calibration"]
         ),
     )
     left_urdf_default = EnvironmentVariable(
@@ -57,7 +59,7 @@ def generate_launch_description() -> LaunchDescription:
             "wuji_pythonpath",
             default_value=EnvironmentVariable(
                 "WUJI_RETARGETING_PYTHONPATH",
-                default_value="/home/huangzizhe/下载/11/wuji-retargeting-main",
+                default_value="",
             ),
         ),
         DeclareLaunchArgument(

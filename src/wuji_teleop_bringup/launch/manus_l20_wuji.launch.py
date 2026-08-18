@@ -11,6 +11,9 @@ from launch_ros.substitutions import FindPackageShare
 
 def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("controller")
+    project_root = EnvironmentVariable(
+        "WUJI_L20_ROOT", default_value="/home/huangzizhe/work/wuji-l20-retarget"
+    )
     left_retarget_default = PathJoinSubstitution(
         [controller_share, "config", "retarget_manus_l20_left.yaml"]
     )
@@ -51,7 +54,7 @@ def generate_launch_description() -> LaunchDescription:
             "wuji_pythonpath",
             default_value=EnvironmentVariable(
                 "WUJI_RETARGETING_PYTHONPATH",
-                default_value="/home/huangzizhe/下载/11/wuji-retargeting-main",
+                default_value="",
             ),
         ),
         DeclareLaunchArgument(

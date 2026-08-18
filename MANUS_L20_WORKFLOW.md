@@ -23,15 +23,32 @@ with `Ctrl+C` before starting the next one.
 Run this after pulling code or changing controller/launch files:
 
 ```bash
-cd '/home/huangzizhe/work/wuji-hand-teleop-main（复件）'
+cd '/home/huangzizhe/work/wuji-l20-retarget'
 source /opt/ros/humble/setup.bash
 source /home/huangzizhe/ManusSDK_v3.1.1/ROS2/install/setup.bash
 
 colcon build \
-  --packages-select manus_ros2_msgs manus_ros2 controller wuji_teleop_bringup \
+  --packages-select wuji_retargeting manus_ros2_msgs manus_ros2 controller wuji_teleop_bringup \
   --symlink-install \
   --cmake-args -DPython3_EXECUTABLE=/usr/bin/python3
 ```
+
+The Wuji optimizer is built from `src/wuji-retargeting`. After sourcing the
+workspace, verify that Python is using the installed package rather than the
+old external checkout:
+
+```bash
+python3 -c 'import wuji_retargeting; print(wuji_retargeting.__file__)'
+```
+
+The printed path must contain `wuji-l20-retarget/install/`.
+
+The four Ergonomics calibration tables used at runtime are versioned under
+`src/controller/config/ergonomics`; the MuJoCo and hardware launches no longer
+read them from the local MANUS reference project. The Qt calibration tool is a
+separately licensed local dependency. If it is not copied into
+`Manus_L20_retarget-pick/`, set `MANUS_L20_CALIBRATION_UI_ROOT` to its existing
+licensed location before running `tools/run_calibration_ui.sh`.
 
 ## MANUS Qt Calibration
 
@@ -39,7 +56,7 @@ Make sure MANUS Core is running and the glove is powered, connected, and
 paired. Stop any previous simulation or L20 launch first.
 
 ```bash
-cd '/home/huangzizhe/work/wuji-hand-teleop-main（复件）'
+cd '/home/huangzizhe/work/wuji-l20-retarget'
 source /opt/ros/humble/setup.bash
 source /home/huangzizhe/ManusSDK_v3.1.1/ROS2/install/setup.bash
 source install/setup.bash
@@ -69,7 +86,7 @@ override the left-hand file directly when needed.
 Use the comparison mode before sending commands to the physical hand:
 
 ```bash
-cd '/home/huangzizhe/work/wuji-hand-teleop-main（复件）'
+cd '/home/huangzizhe/work/wuji-l20-retarget'
 source /opt/ros/humble/setup.bash
 source /home/huangzizhe/ManusSDK_v3.1.1/ROS2/install/setup.bash
 source install/setup.bash
@@ -120,7 +137,7 @@ program first, then configure the interface to the hand's documented bitrate.
 Start the real hand only after the MuJoCo result is acceptable:
 
 ```bash
-cd '/home/huangzizhe/work/wuji-hand-teleop-main（复件）'
+cd '/home/huangzizhe/work/wuji-l20-retarget'
 source /opt/ros/humble/setup.bash
 source /home/huangzizhe/ManusSDK_v3.1.1/ROS2/install/setup.bash
 source install/setup.bash

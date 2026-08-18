@@ -62,8 +62,34 @@ src/input_devices/manus_input/manus_ros2/calibration/Calibration_right.mcal
 *.tmp
 *.bak
 *.log
+imgui.ini
 INTEGRATION_PLAN.md
 src/camera/config/udev/99-teleop-cameras.rules
+
+# Preserved local yaw-investigation scratch files. They are not loaded by the
+# controller and remain outside the versioned L20 runtime.
+src/controller/controller/l20_four_finger_yaw.py
+src/controller/test/test_l20_four_finger_yaw.py
+
+# Local reference copies and vendor binaries. The runtime calibration tables
+# needed by the hybrid controller are versioned in src/controller/config/
+# ergonomics instead. Do not publish MANUS vendor source or binaries without
+# explicit redistribution rights.
+Manus_L20_retarget-pick/
+temp/
+third_party/
+
+# The vendored Wuji package keeps the full upstream description locally for
+# reference, but only the Wuji Hand body URDF/MJCF/mesh assets belong in this
+# repository.  The remaining Hand2, glove, CAD and USD assets total hundreds
+# of megabytes and are not needed by the MANUS L20 controller.
+/src/wuji-retargeting/wuji_retargeting/wuji-description/glove/
+/src/wuji-retargeting/wuji_retargeting/wuji-description/hand/attachment/
+/src/wuji-retargeting/wuji_retargeting/wuji-description/hand/body-with-soft/
+/src/wuji-retargeting/wuji_retargeting/wuji-description/hand/body/step/
+/src/wuji-retargeting/wuji_retargeting/wuji-description/hand/body/usd/
+/src/wuji-retargeting/wuji_retargeting/wuji-description/hand2/
+/src/wuji-retargeting/wuji_retargeting/wuji-description/.github/
 
 # Incomplete vendor LFS pointers present in this local snapshot.
 # Real binary objects are not available locally, so do not publish

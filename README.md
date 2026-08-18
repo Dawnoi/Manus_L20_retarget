@@ -1,4 +1,10 @@
-# wuji-hand-teleop
+# wuji-l20-retarget
+
+> MANUS-to-LinkerHand L20 retargeting workspace. It vendors the Wuji
+> analytical optimizer as a ROS 2 package, so the MANUS/L20 launch path does
+> not require a separate `wuji-retargeting` checkout at runtime. See
+> [MANUS_L20_WORKFLOW.md](MANUS_L20_WORKFLOW.md) for calibration, MuJoCo, and
+> hardware commands.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)  [![Release](https://img.shields.io/github/v/release/wuji-technology/wuji-hand-teleop)](https://github.com/wuji-technology/wuji-hand-teleop/releases)
 
@@ -630,7 +636,7 @@ If the verifications above do not show the expected values, see [Troubleshooting
 | Hand serial not found | Run `lsusb -v -d 0483:2000 \| grep iSerial` |
 | Robot connection failed | Verify robot is powered on, confirm IP address with `ping`, check network |
 | TF tree incomplete | Ensure `tf_broadcaster` node is running |
-| `ImportError: wuji_retargeting` | The `wuji-retargeting` submodule wasn't initialised before the image was built. On the host: `git submodule update --init --recursive src/wuji-retargeting`, then `docker compose build` (the Dockerfile §6 COPYs the submodule source into the image). |
+| `ImportError: wuji_retargeting` | Build and source this workspace first: `colcon build --symlink-install && source install/setup.bash`. The package is vendored at `src/wuji-retargeting`; no external Wuji checkout or `wuji_pythonpath` is required. |
 | `wujihandcpp not found` | Install C++ SDK: `wget https://github.com/wuji-technology/wujihandpy/releases/download/v1.5.1/wujihandcpp-1.5.1-amd64.deb && sudo apt install ./wujihandcpp-1.5.1-amd64.deb` |
 | Package not found | Run `colcon build` then `source install/setup.bash` |
 | Any SteamVR / HTC Vive Tracker problem (tracker not recognized, flickering, "No HMD", null-driver inactive) | See [docs/STEAMVR.md §8 FAQ](docs/STEAMVR.md#8-faq) |

@@ -4,6 +4,7 @@ import os
 from setuptools import setup, find_packages
 
 package_name = 'controller'
+config_files = glob('config/**/*.yaml', recursive=True)
 
 setup(
     name=package_name,
@@ -13,7 +14,12 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
+    ] + [
+        (
+            os.path.join('share', package_name, os.path.dirname(config_path)),
+            [config_path],
+        )
+        for config_path in config_files
     ],
     install_requires=[
         'setuptools',

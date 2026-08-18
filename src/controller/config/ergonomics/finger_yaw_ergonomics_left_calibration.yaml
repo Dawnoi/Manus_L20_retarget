@@ -1,0 +1,168 @@
+schema: manus_l20.finger_yaw_calibration.v1
+finger_order:
+- index
+- middle
+- ring
+- pinky
+source: ergonomics
+source_mode: ergonomics_auto
+ergonomics_keys:
+- IndexSpread
+- MiddleSpread
+- RingSpread
+- PinkySpread
+# Current Metaglove Pro firmware omits IndexSpread. Do not substitute a thumb
+# metric; retain the recorded neutral value for index yaw instead.
+missing_ergonomics_defaults:
+  IndexSpread: 13.494207
+ergonomics_source_ranges:
+  IndexSpread: 20.61713
+  MiddleSpread: 6.309694
+  RingSpread: 6.537131
+  PinkySpread: 27.300268
+command:
+  natural_open_command:
+  - 255    # 0  Thumb Base / 拇指根部弯曲
+  - 255    # 1  Index Finger Base / 食指根部弯曲
+  - 255    # 2  Middle Finger Base / 中指根部弯曲
+  - 255    # 3  Ring Finger Base / 无名指根部弯曲
+  - 255    # 4  Pinky Finger Base / 小指根部弯曲
+  - 128    # 5  Thumb Roll / 拇指 roll
+  - 163    # 6  Index Finger Yaw / 食指侧摆
+  - 129    # 7  Middle Finger Yaw / 中指侧摆
+  - 86     # 8  Ring Finger Yaw / 无名指侧摆
+  - 62     # 9  Pinky Finger Yaw / 小指侧摆
+  - 255    # 10 Thumb Yaw / 拇指 yaw
+  - 255    # 11 Reserved / 保留位
+  - 255    # 12 Reserved / 保留位
+  - 255    # 13 Reserved / 保留位
+  - 255    # 14 Reserved / 保留位
+  - 255    # 15 Thumb Tip / 拇指指尖弯曲
+  - 255    # 16 Index Finger Tip / 食指指尖弯曲
+  - 255    # 17 Middle Finger Tip / 中指指尖弯曲
+  - 255    # 18 Ring Finger Tip / 无名指指尖弯曲
+  - 255    # 19 Pinky Finger Tip / 小指指尖弯曲
+  finger_close_command:
+  - 255    # 0  Thumb Base / 拇指根部弯曲
+  - 255    # 1  Index Finger Base / 食指根部弯曲
+  - 255    # 2  Middle Finger Base / 中指根部弯曲
+  - 255    # 3  Ring Finger Base / 无名指根部弯曲
+  - 255    # 4  Pinky Finger Base / 小指根部弯曲
+  - 128    # 5  Thumb Roll / 拇指 roll
+  - 60     # 6  Index Finger Yaw / 食指侧摆
+  - 85     # 7  Middle Finger Yaw / 中指侧摆
+  - 136    # 8  Ring Finger Yaw / 无名指侧摆
+  - 166    # 9  Pinky Finger Yaw / 小指侧摆
+  - 255    # 10 Thumb Yaw / 拇指 yaw
+  - 255    # 11 Reserved / 保留位
+  - 255    # 12 Reserved / 保留位
+  - 255    # 13 Reserved / 保留位
+  - 255    # 14 Reserved / 保留位
+  - 255    # 15 Thumb Tip / 拇指指尖弯曲
+  - 255    # 16 Index Finger Tip / 食指指尖弯曲
+  - 255    # 17 Middle Finger Tip / 中指指尖弯曲
+  - 255    # 18 Ring Finger Tip / 无名指指尖弯曲
+  - 255    # 19 Pinky Finger Tip / 小指指尖弯曲
+  finger_spread_command:
+  - 255    # 0  Thumb Base / 拇指根部弯曲
+  - 255    # 1  Index Finger Base / 食指根部弯曲
+  - 255    # 2  Middle Finger Base / 中指根部弯曲
+  - 255    # 3  Ring Finger Base / 无名指根部弯曲
+  - 255    # 4  Pinky Finger Base / 小指根部弯曲
+  - 128    # 5  Thumb Roll / 拇指 roll
+  - 255    # 6  Index Finger Yaw / 食指侧摆
+  - 169    # 7  Middle Finger Yaw / 中指侧摆
+  - 46     # 8  Ring Finger Yaw / 无名指侧摆
+  - 0      # 9  Pinky Finger Yaw / 小指侧摆
+  - 255    # 10 Thumb Yaw / 拇指 yaw
+  - 255    # 11 Reserved / 保留位
+  - 255    # 12 Reserved / 保留位
+  - 255    # 13 Reserved / 保留位
+  - 255    # 14 Reserved / 保留位
+  - 255    # 15 Thumb Tip / 拇指指尖弯曲
+  - 255    # 16 Index Finger Tip / 食指指尖弯曲
+  - 255    # 17 Middle Finger Tip / 中指指尖弯曲
+  - 255    # 18 Ring Finger Tip / 无名指指尖弯曲
+  - 255    # 19 Pinky Finger Tip / 小指指尖弯曲
+samples:
+  natural_open:
+    yaw_rad:
+    - 13.494207
+    - 1.753269
+    - -5.916903
+    - -24.423385
+    ergonomics:
+      IndexDIPStretch: -7.445118
+      IndexMCPStretch: -10.963222
+      IndexPIPStretch: -0.143102
+      IndexSpread: 13.494207
+      MiddleDIPStretch: -13.444959
+      MiddleMCPStretch: -10.488067
+      MiddlePIPStretch: -0.399764
+      MiddleSpread: 1.753269
+      PinkyDIPStretch: -12.074202
+      PinkyMCPStretch: 12.803886
+      PinkyPIPStretch: -0.160279
+      PinkySpread: -24.423385
+      RingDIPStretch: -6.110186
+      RingMCPStretch: -5.225396
+      RingPIPStretch: -0.175329
+      RingSpread: -5.916903
+      ThumbDIPStretch: -27.388073
+      ThumbMCPSpread: 1.468706
+      ThumbMCPStretch: 48.486652
+      ThumbPIPStretch: 0.069057
+  finger_close:
+    yaw_rad:
+    - -7.122923
+    - -4.556425
+    - -3.329339
+    - 2.876883
+    ergonomics:
+      IndexDIPStretch: -19.805937
+      IndexMCPStretch: -9.017217
+      IndexPIPStretch: -0.473722
+      IndexSpread: -7.122923
+      MiddleDIPStretch: -20.223358
+      MiddleMCPStretch: -7.837045
+      MiddlePIPStretch: -0.487671
+      MiddleSpread: -4.556425
+      PinkyDIPStretch: -18.980931
+      PinkyMCPStretch: 7.7361
+      PinkyPIPStretch: -0.313883
+      PinkySpread: 2.876883
+      RingDIPStretch: -12.546482
+      RingMCPStretch: -4.450653
+      RingPIPStretch: -0.23852
+      RingSpread: -3.329339
+      ThumbDIPStretch: -20.940627
+      ThumbMCPSpread: -3.946836
+      ThumbMCPStretch: 44.124052
+      ThumbPIPStretch: 5.851624
+  finger_spread:
+    yaw_rad:
+    - 15.957589
+    - -2.325693
+    - -12.454034
+    - -39.444003
+    ergonomics:
+      IndexDIPStretch: -13.523588
+      IndexMCPStretch: -13.862863
+      IndexPIPStretch: -0.245417
+      IndexSpread: 15.957589
+      MiddleDIPStretch: -16.357684
+      MiddleMCPStretch: -12.092747
+      MiddlePIPStretch: -0.517701
+      MiddleSpread: -2.325693
+      PinkyDIPStretch: -24.823432
+      PinkyMCPStretch: 27.516584
+      PinkyPIPStretch: -0.337344
+      PinkySpread: -39.444003
+      RingDIPStretch: -12.165776
+      RingMCPStretch: -7.257605
+      RingPIPStretch: -0.297225
+      RingSpread: -12.454034
+      ThumbDIPStretch: -34.199965
+      ThumbMCPSpread: 3.761289
+      ThumbMCPStretch: 46.634569
+      ThumbPIPStretch: -0.216041
