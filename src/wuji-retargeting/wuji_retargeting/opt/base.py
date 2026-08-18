@@ -516,6 +516,18 @@ class BaseOptimizer(ABC):
             tip_dirs.append(dir_vec / (norm + 1e-8))
         return np.array(tip_dirs, dtype=np.float64)
 
+    def _compute_root_pip_vectors(self, keypoints: np.ndarray) -> np.ndarray:
+        """Compute MCP/CMC->PIP vectors for the five target fingers.
+
+        The first MediaPipe slot is the thumb CMC, while the remaining four
+        slots are the long-finger MCPs. Keeping this reference independent of
+        ``full_hand_origin`` gives the root-direction objective the correct
+        local frame even when the full-hand loss uses wrist-relative vectors.
+        """
+        origins = keypoints[self.MP_MCP_INDICES]
+        pips = keypoints[self.MP_PIP_INDICES]
+        return ((pips - origins) * M_TO_CM).astype(np.float64)
+
     def _compute_full_hand_vectors(
         self,
         keypoints: np.ndarray,

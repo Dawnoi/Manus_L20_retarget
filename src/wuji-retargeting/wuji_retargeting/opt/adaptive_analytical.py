@@ -81,9 +81,15 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
             [value == 'mcp' for value in self.full_hand_origin_per_finger],
             dtype=bool,
         )
-        self.w_long_finger_root_yaw = _positive_finite_config(
+        # ``w_long_finger_root_yaw`` is retained as a legacy alias. The loss
+        # now compares the complete MCP->PIP direction, not only palm yaw.
+        root_direction_weight = retarget_config.get(
+            'w_long_finger_root_direction',
             retarget_config.get('w_long_finger_root_yaw', 0.0),
-            'retarget.w_long_finger_root_yaw',
+        )
+        self.w_long_finger_root_direction = _positive_finite_config(
+            root_direction_weight,
+            'retarget.w_long_finger_root_direction',
         )
         long_full_weights = retarget_config.get('long_finger_full_hand_weights', {})
         self.long_finger_full_hand_weights = np.asarray([
@@ -147,7 +153,8 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
             self.task_link_names +
             self.link3_names +
             self.link4_names +
-            self.link1_names
+            self.link1_names +
+            self.flex_link3_names
         )
         self.computed_link_names = list(dict.fromkeys(all_link_names))
         self.computed_link_indices = [
@@ -155,6 +162,9 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         ]
         self.link1_indices = [
             self.computed_link_names.index(name) for name in self.link1_names
+        ]
+        self.root_pip_indices = [
+            self.computed_link_names.index(name) for name in self.flex_link3_names
         ]
 
         # Optional extensions (default: inactive, equivalent to the base loss).
@@ -322,7 +332,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
             self.segment_scaling,
             self.full_hand_origin_per_finger,
         )
-        target_palm_frame = _long_finger_palm_frame(mediapipe_keypoints)
+        target_root_pip_vectors = self._compute_root_pip_vectors(mediapipe_keypoints)
 
         if self._enable_timing:
             self._timing.preprocess_ms += (time.perf_counter() - t_preprocess_start) * 1000
@@ -332,7 +342,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
             target_tip_vectors,
             target_tip_dirs,
             target_full_hand_vectors,
-            target_palm_frame,
+            target_root_pip_vectors,
             alphas,
             reg_qpos,
         )
@@ -363,13 +373,13 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
             self.segment_scaling,
             self.full_hand_origin_per_finger,
         )
-        target_palm_frame = _long_finger_palm_frame(mediapipe_keypoints)
+        target_root_pip_vectors = self._compute_root_pip_vectors(mediapipe_keypoints)
         loss, _ = self._loss_and_grad_analytical(
             qpos,
             target_tip_vectors,
             target_tip_dirs,
             target_full_hand_vectors,
-            target_palm_frame,
+            target_root_pip_vectors,
             alphas,
             None,
         )
@@ -381,7 +391,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         target_tip_vectors: np.ndarray,
         target_tip_dirs: np.ndarray,
         target_full_hand_vectors: np.ndarray,
-        target_palm_frame: tuple[np.ndarray, np.ndarray, np.ndarray] | None,
+        target_root_pip_vectors: np.ndarray,
         alphas: np.ndarray,
         last_qpos: Optional[np.ndarray],
     ) -> tuple[float, np.ndarray]:
@@ -564,20 +574,23 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 * (diff_normed_tip[i] @ (J_task[i] - J_full_origin[i]))
             )
 
-        root_yaw_loss, root_yaw_grad = self._long_finger_root_yaw_loss_and_grad(
-            robot_pip_vec,
-            target_pip,
-            J_link3 - J_full_origin,
-            target_palm_frame,
+        # Root direction is evaluated in each finger's own MCP/CMC frame,
+        # rather than the full-hand origin used by FullHandVec. This makes the
+        # active MCP roll and pitch joints directly responsible for matching
+        # the MANUS MCP->PIP direction.
+        root_direction_loss, root_direction_grad = self._long_finger_root_direction_loss_and_grad(
+            positions[self.root_pip_indices] - positions[self.link1_indices],
+            target_root_pip_vectors,
+            Js[self.root_pip_indices] - Js[self.link1_indices],
         )
-        total_grad += root_yaw_grad
+        total_grad += root_direction_grad
 
         # === Total Loss ===
         loss_tip_dir_vec = self.w_pos * loss_tip_pos + self.w_dir * loss_tip_dir
         loss_full = self.w_full_hand * loss_full_hand
         loss_per_finger = alphas * loss_tip_dir_vec + (1.0 - alphas) * loss_full
         loss_per_finger = np.where(self._active_finger_mask, loss_per_finger, 0.0)
-        total_loss = np.sum(loss_per_finger) + root_yaw_loss
+        total_loss = np.sum(loss_per_finger) + root_direction_loss
 
 
         # === Regularization ===
@@ -607,41 +620,44 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
 
         return total_loss, total_grad
 
-    def _long_finger_root_yaw_loss_and_grad(
+    def _long_finger_root_direction_loss_and_grad(
         self,
-        robot_pip_vectors: np.ndarray,
-        target_pip_vectors: np.ndarray,
-        pip_jacobians: np.ndarray,
-        target_palm_frame: tuple[np.ndarray, np.ndarray, np.ndarray] | None,
+        robot_root_pip_vectors: np.ndarray,
+        target_root_pip_vectors: np.ndarray,
+        root_pip_jacobians: np.ndarray,
     ) -> tuple[float, np.ndarray]:
-        """Penalize four-finger MCP->PIP yaw without constraining flexion."""
+        """Penalize full 3D MCP->PIP direction for active long fingers.
+
+        The previous implementation compared only a palm-plane projection.
+        Comparing the normalized three-dimensional vectors gives both MCP
+        roll (abduction/adduction) and MCP pitch (flexion/extension) a direct
+        gradient, while leaving the fixed MCP root position untouched.
+        """
         gradient = np.zeros(self.num_joints, dtype=np.float64)
-        if self.w_long_finger_root_yaw == 0.0 or target_palm_frame is None:
+        if self.w_long_finger_root_direction == 0.0:
             return 0.0, gradient
 
-        _, _, normal = target_palm_frame
-        projection = np.eye(3) - np.outer(normal, normal)
         loss = 0.0
         for finger_index in range(1, 5):
             if not self._active_finger_mask[finger_index]:
                 continue
-            robot_plane = projection @ robot_pip_vectors[finger_index]
-            target_plane = projection @ target_pip_vectors[finger_index]
-            robot_norm = float(np.linalg.norm(robot_plane))
-            target_norm = float(np.linalg.norm(target_plane))
+            robot_vector = robot_root_pip_vectors[finger_index]
+            target_vector = target_root_pip_vectors[finger_index]
+            robot_norm = float(np.linalg.norm(robot_vector))
+            target_norm = float(np.linalg.norm(target_vector))
             if robot_norm <= 1e-8 or target_norm <= 1e-8:
                 continue
 
-            robot_direction = robot_plane / robot_norm
-            target_direction = target_plane / target_norm
-            loss += self.w_long_finger_root_yaw * (
+            robot_direction = robot_vector / robot_norm
+            target_direction = target_vector / target_norm
+            loss += self.w_long_finger_root_direction * (
                 1.0 - float(np.dot(robot_direction, target_direction))
             )
             direction_jacobian = (
                 (np.eye(3) - np.outer(robot_direction, robot_direction))
                 / robot_norm
-            ) @ projection @ pip_jacobians[finger_index]
-            gradient -= self.w_long_finger_root_yaw * (
+            ) @ root_pip_jacobians[finger_index]
+            gradient -= self.w_long_finger_root_direction * (
                 target_direction @ direction_jacobian
             )
         return loss, gradient
@@ -663,7 +679,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         target_tip_vectors: np.ndarray,
         target_tip_dirs: np.ndarray,
         target_full_hand_vectors: np.ndarray,
-        target_palm_frame: tuple[np.ndarray, np.ndarray, np.ndarray] | None,
+        target_root_pip_vectors: np.ndarray,
         alphas: np.ndarray,
         last_qpos: Optional[np.ndarray],
     ):
@@ -671,6 +687,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         target_tip_vectors = np.asarray(target_tip_vectors, dtype=np.float64)
         target_tip_dirs = np.asarray(target_tip_dirs, dtype=np.float64)
         target_full_hand_vectors = np.asarray(target_full_hand_vectors, dtype=np.float64)
+        target_root_pip_vectors = np.asarray(target_root_pip_vectors, dtype=np.float64)
         alphas = np.asarray(alphas, dtype=np.float64)
         if last_qpos is not None:
             last_qpos = np.asarray(last_qpos, dtype=np.float64)
@@ -682,7 +699,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 target_tip_vectors,
                 target_tip_dirs,
                 target_full_hand_vectors,
-                target_palm_frame,
+                target_root_pip_vectors,
                 alphas,
                 last_qpos,
             )
@@ -701,7 +718,6 @@ def _positive_finite_config(value: object, name: str) -> float:
     if not np.isfinite(result) or result < 0.0:
         raise ValueError(f"{name} must be a finite non-negative scalar")
     return result
-
 
 def _parse_optimize_fingers(value: object) -> tuple[str, ...]:
     """Parse the optional hybrid finger selection from retarget YAML."""
@@ -725,32 +741,3 @@ def _parse_optimize_fingers(value: object) -> tuple[str, ...]:
             f"{names}, got {result!r}"
         )
     return result
-
-
-def _long_finger_palm_frame(
-    keypoints: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
-    """Return lateral, forward, normal axes from wrist and long-finger MCPs."""
-    values = np.asarray(keypoints, dtype=np.float64)
-    if values.shape != (21, 3) or not np.isfinite(values).all():
-        return None
-    mcp = values[BaseOptimizer.MP_MCP_INDICES[1:]]
-    lateral = _unit_vector(mcp[-1] - mcp[0])
-    if lateral is None:
-        return None
-    forward_hint = np.mean(mcp, axis=0) - values[BaseOptimizer.MP_ORIGIN_IDX]
-    forward = _unit_vector(forward_hint - np.dot(forward_hint, lateral) * lateral)
-    if forward is None:
-        return None
-    normal = _unit_vector(np.cross(lateral, forward))
-    if normal is None:
-        return None
-    return lateral, forward, normal
-
-
-def _unit_vector(vector: np.ndarray) -> np.ndarray | None:
-    values = np.asarray(vector, dtype=np.float64)
-    norm = float(np.linalg.norm(values))
-    if norm <= 1e-8:
-        return None
-    return values / norm
