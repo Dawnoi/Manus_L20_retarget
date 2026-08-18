@@ -13,8 +13,11 @@ optimizer:
     palm: hand_base_link
     fingers: [thumb, index, middle, ring, pinky]
     link1: ["thumb_metacarpals_base1", "{finger}_metacarpals", "{finger}_metacarpals", "{finger}_metacarpals", "{finger}_metacarpals"]
-    pip: ["thumb_middle", "{finger}_proximal", "{finger}_proximal", "{finger}_proximal", "{finger}_proximal"]
-    dip: ["thumb_distal", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
+    # L20 long-finger frames: metacarpals=MCP, middle=PIP, distal=DIP.
+    # The proximal frame is located at the MCP pitch axis and is not a PIP
+    # landmark; using it creates a second cyan point almost on top of MCP.
+    pip: ["thumb_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
+    dip: ["thumb_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal"]
     tip: "{finger}_tip"
   # The visual/target skeleton above uses anatomical 21-point landmarks. The
   # optimizer's soft flexion penalties need the actual L20 coupled flex links.
