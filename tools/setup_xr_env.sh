@@ -24,9 +24,14 @@ else
 fi
 
 source /opt/ros/humble/setup.bash
-if [[ -f "$workspace_root/install/setup.bash" ]]; then
+if [[ -f "$workspace_root/install/setup.bash" &&
+      -f "$workspace_root/install/wuji_retargeting/share/wuji_retargeting/package.sh" ]]; then
   source "$workspace_root/install/setup.bash"
 fi
+# Keep the ROS/workspace Python path for colcon. The runtime path below adds
+# xr packages, but colcon's ament templates must run with the ROS interpreter
+# and its own ament_package modules visible.
+ros_build_pythonpath="${PYTHONPATH:-}"
 
 export XR_CONDA_PREFIX="$xr_prefix"
 export CONDA_RETARGET_SITE="$xr_prefix/lib/python3.10/site-packages"
@@ -43,15 +48,27 @@ export L20_LEFT_URDF="$workspace_root/src/l20_description/urdf/linkerhand_L20v10
 import importlib.util
 import sys
 
-required = ("numpy", "scipy", "mujoco", "nlopt", "pinocchio", "wuji_retargeting")
+required = ("numpy", "scipy", "mujoco", "nlopt", "pinocchio")
 missing = [name for name in required if importlib.util.find_spec(name) is None]
 if missing:
     raise SystemExit("xr 环境缺少依赖: " + ", ".join(missing))
 for name in required:
     __import__(name)
 print("xr runtime ready:", sys.executable)
+if importlib.util.find_spec("wuji_retargeting") is None:
+    print("注意：当前工作区还没有构建 wuji_retargeting，请先运行 colcon build。")
 PY
 
 echo "WUJI_L20_ROOT=$WUJI_L20_ROOT"
 echo "L20_SDK_ROOT=$L20_SDK_ROOT"
 echo "L20_LEFT_URDF=$L20_LEFT_URDF"
+
+# ROS Humble's colcon invokes /usr/bin/python3 for ament_python packages. The
+# runtime PYTHONPATH above is required by controller nodes, but it also exposes
+# xr's setuptools to that build subprocess. Strip it only for colcon; all ROS
+# and Python commands keep the normal runtime environment.
+if [[ -x /usr/bin/colcon ]]; then
+  colcon() {
+    env PYTHONPATH="$ros_build_pythonpath" /usr/bin/colcon "$@"
+  }
+fi

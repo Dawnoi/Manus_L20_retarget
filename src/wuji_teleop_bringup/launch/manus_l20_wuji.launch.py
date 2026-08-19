@@ -107,7 +107,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("estop_topic", default_value="/l20/estop"),
         DeclareLaunchArgument("control_rate", default_value="60.0"),
         DeclareLaunchArgument("watchdog_timeout", default_value="0.30"),
-        DeclareLaunchArgument("manus_layout", default_value="metaglove_pro"),
+        DeclareLaunchArgument("manus_layout", default_value="l20_cmc_mcp"),
     ]
 
     manus_publisher = Node(

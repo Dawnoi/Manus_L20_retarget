@@ -25,6 +25,9 @@ optimizer:
     dip: [thumb_distal, index_distal, middle_distal, ring_distal, pinky_distal]
 
 retarget:
+  # L20 engineering chain: MANUS PIP/IP/DIP/TIP maps to
+  # L20 CMC/metacarpals, MCP/proximal, PIP/middle, and TIP.
+  keypoint_layout: l20_cmc_mcp
   huber_delta: 2.0
   huber_delta_dir: 0.5
   norm_delta: 0.04

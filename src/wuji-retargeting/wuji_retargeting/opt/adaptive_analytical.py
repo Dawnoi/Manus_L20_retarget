@@ -168,6 +168,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         # root-to-PIP vector (metacarpals -> middle), not by the approximately
         # 2 mm metacarpals -> proximal joint-axis offset.
         self.root_anchor_indices = list(self.link1_indices)
+        self.root_mcp_indices = list(self.link3_indices)
         self.root_pip_indices = [
             self.computed_link_names.index(name) for name in self.flex_link3_names
         ]
@@ -430,7 +431,12 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         link4_pos = positions[self.link4_indices]  # (5, 3)
         wrist_pos = positions[self.origin_indices[0]]  # (3,)
         full_origin_pos = np.repeat(wrist_pos[None, :], 5, axis=0)
-        full_origin_pos[self._full_hand_mcp_mask] = positions[self.link1_indices][
+        full_origin_link_indices = list(self.link1_indices)
+        if self.keypoint_layout in ('l20_root_mcp', 'l20_cmc_mcp'):
+            # The L20 four-finger MCP is the proximal frame. Keep the thumb's
+            # calibrated CMC-origin behavior unchanged.
+            full_origin_link_indices[1:] = self.link3_indices[1:]
+        full_origin_pos[self._full_hand_mcp_mask] = positions[full_origin_link_indices][
             self._full_hand_mcp_mask
         ]
 
@@ -441,7 +447,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         J_link4 = Js[self.link4_indices]  # (5, 3, nq)
         J_wrist = Js[self.origin_indices[0]]  # (3, nq)
         J_full_origin = np.repeat(J_wrist[None, :, :], 5, axis=0)
-        J_full_origin[self._full_hand_mcp_mask] = Js[self.link1_indices][
+        J_full_origin[self._full_hand_mcp_mask] = Js[full_origin_link_indices][
             self._full_hand_mcp_mask
         ]
 
@@ -579,13 +585,24 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 * (diff_normed_tip[i] @ (J_task[i] - J_full_origin[i]))
             )
 
-        # Root direction is driven by MANUS MCP->PIP orientation. The L20
-        # metacarpals frame is the fixed root anchor, while the middle frame
-        # provides an endpoint whose direction responds to both MCP axes.
+        # Root direction is driven by the configured MANUS segment. The new
+        # l20_cmc_mcp layout uses MANUS PIP->IP to control the L20
+        # metacarpals->proximal vector, which directly exposes both MCP roll
+        # and MCP pitch. Keep the older l20_root_mcp proximal->middle path
+        # unchanged for A/B comparison.
+        if self.keypoint_layout == 'l20_cmc_mcp':
+            root_direction_origins = self.root_anchor_indices
+            root_direction_targets = self.root_mcp_indices
+        elif self.keypoint_layout == 'l20_root_mcp':
+            root_direction_origins = self.root_mcp_indices
+            root_direction_targets = self.root_pip_indices
+        else:
+            root_direction_origins = self.root_anchor_indices
+            root_direction_targets = self.root_pip_indices
         root_direction_loss, root_direction_grad = self._long_finger_root_direction_loss_and_grad(
-            positions[self.root_pip_indices] - positions[self.root_anchor_indices],
+            positions[root_direction_targets] - positions[root_direction_origins],
             target_root_pip_vectors,
-            Js[self.root_pip_indices] - Js[self.root_anchor_indices],
+            Js[root_direction_targets] - Js[root_direction_origins],
         )
         total_grad += root_direction_grad
 

@@ -35,7 +35,7 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription([
         DeclareLaunchArgument("start_manus_publisher", default_value="true"),
         DeclareLaunchArgument("frame", default_value="body"),
-        DeclareLaunchArgument("manus_layout", default_value="metaglove_pro"),
+        DeclareLaunchArgument("manus_layout", default_value="l20_cmc_mcp"),
         DeclareLaunchArgument("filter_alpha", default_value="1.0"),
         DeclareLaunchArgument("root_gamma", default_value="1.0"),
         DeclareLaunchArgument("tip_gamma", default_value="1.0"),

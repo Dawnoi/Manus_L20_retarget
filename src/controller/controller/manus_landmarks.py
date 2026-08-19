@@ -21,6 +21,12 @@ FINGER_SLOTS = {
     "Pinky": (17, 18, 19, 20),
 }
 
+# L20's engineering four-point chain has a fixed root anchor before the
+# independently controlled MCP. MANUS does not publish a separate CMC point
+# for long fingers, so the first point is synthesized on the wrist->MCP
+# segment. The second point remains the actual MANUS metacarpal/MCP node.
+L20_ROOT_FRACTION = 0.5
+
 # Wuji follows MediaPipe's 21-landmark anatomy.  The thumb is intentionally
 # different from the long fingers: its four slots are CMC/MCP/IP/TIP, while
 # long-finger slots are MCP/PIP/DIP/TIP.  MANUS names the four thumb nodes
@@ -92,16 +98,20 @@ def manus_raw_nodes_to_mediapipe(
     """Convert a complete MANUS hand skeleton to ``(21, 3)`` meters.
 
     Point order is MediaPipe wrist, then thumb/index/middle/ring/pinky with
-    four points each. The thumb slots are ``CMC, MCP, IP, TIP``; long-finger
-    slots are ``MCP, PIP, DIP, TIP``. ``metaglove_pro`` maps MANUS's thumb
-    ``MCP, PIP, DIP, TIP`` nodes into the thumb slots in that order, and uses
-    the selected ``MCP, PIP, DIP, TIP`` nodes for each long finger. Incomplete, duplicate,
-    non-finite, or degenerate skeletons raise ``ValueError``; callers must
-    drop that frame rather than sending invented zero points to the optimizer.
+    four points each. The thumb slots are ``CMC, MCP, IP, TIP``; the standard
+    long-finger slots are ``MCP, PIP, DIP, TIP``. ``metaglove_pro`` maps
+    MANUS's ``MCP, PIP, DIP, TIP`` nodes into those slots. ``l20_root_mcp``
+    instead emits ``root, MCP, PIP, TIP`` for long fingers, where ``root`` is
+    a virtual point between the wrist and the real MANUS MCP. ``l20_cmc_mcp``
+    emits ``PIP, IP, DIP, TIP`` for long fingers, leaving MANUS MCP only in
+    the native display skeleton. Incomplete,
+    duplicate, non-finite, or degenerate skeletons raise ``ValueError``;
+    callers must drop that frame rather than sending invented zero points to
+    the optimizer.
     """
     if distal_mode not in ("dip", "ip"):
         raise ValueError(f"unknown MANUS distal_mode: {distal_mode!r}")
-    if layout not in ("landmark", "metaglove_pro"):
+    if layout not in ("landmark", "metaglove_pro", "l20_root_mcp", "l20_cmc_mcp"):
         raise ValueError(f"unknown MANUS layout: {layout!r}")
     matrix = TRANSFORMS.get(transform)
     if matrix is None:
@@ -127,7 +137,18 @@ def manus_raw_nodes_to_mediapipe(
     landmarks = np.empty((21, 3), dtype=np.float64)
     for chain, slots in FINGER_SLOTS.items():
         chain_nodes = chains[chain]
-        if layout == "metaglove_pro":
+        if layout == "l20_root_mcp" and chain != "Thumb":
+            # The L20 four-finger chain is root/MCP/PIP/TIP. The root is a
+            # geometric reference only; the MCP and PIP remain real MANUS
+            # nodes so their vector directly drives the L20 MCP axes.
+            required = ("MCP", "PIP", "TIP")
+        elif layout == "l20_cmc_mcp" and chain != "Thumb":
+            # Use MANUS's PIP/IP/DIP/TIP chain for the L20 long fingers.
+            # The first vector (PIP->IP) drives the L20 metacarpals->proximal
+            # direction, i.e. both MCP roll and MCP pitch. MANUS MCP is kept
+            # only in the native 25-point display skeleton.
+            required = ("PIP", "IP", "DIP", "TIP")
+        elif layout == "metaglove_pro":
             required = METAGLOVE_PRO_JOINTS[chain]
         else:
             distal_joint = "DIP" if distal_mode == "dip" else "IP"
@@ -138,7 +159,27 @@ def manus_raw_nodes_to_mediapipe(
                 f"MANUS raw_nodes missing {chain} joints required for MediaPipe "
                 f"conversion: {missing}"
             )
-        landmarks[list(slots)] = [chain_nodes[joint] for joint in required]
+        if layout == "l20_root_mcp" and chain != "Thumb":
+            mcp = chain_nodes["MCP"]
+            root = hand_root
+            if root is None:
+                # Resolve the fallback hand root before constructing the
+                # virtual point, using the four actual long-finger MCPs.
+                root = np.mean(
+                    [chains[name]["MCP"] for name in ("Index", "Middle", "Ring", "Pinky")],
+                    axis=0,
+                )
+            root = root + L20_ROOT_FRACTION * (mcp - root)
+            landmarks[list(slots)] = [
+                root,
+                chain_nodes["MCP"],
+                chain_nodes["PIP"],
+                chain_nodes["TIP"],
+            ]
+        elif layout == "l20_cmc_mcp" and chain != "Thumb":
+            landmarks[list(slots)] = [chain_nodes[joint] for joint in required]
+        else:
+            landmarks[list(slots)] = [chain_nodes[joint] for joint in required]
 
     # A MANUS Hand/root node is preferred.  Some firmware profiles do not send
     # it, where the MCP centroid is a deterministic wrist approximation.

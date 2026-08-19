@@ -1,6 +1,6 @@
 import numpy as np
 
-from controller.l20_geometry import L20RetargetGeometry
+from controller.l20_geometry import L20RetargetGeometry, scale_native_manus_long_fingers
 
 
 def test_full_hand_target_rebuilds_l20_length_finger_chains():
@@ -59,3 +59,30 @@ def test_full_hand_target_uses_neutral_fallback_for_degenerate_segment():
 
     np.testing.assert_allclose(target[5], neutral[5])
     np.testing.assert_allclose(target[6], neutral[5] + [0.0, 0.0, 1.0])
+
+
+def test_native_manus_long_fingers_scale_independently_about_wrist():
+    native = np.zeros((25, 3), dtype=np.float64)
+    for finger_index, slots in enumerate(((5, 6, 7, 8, 9), (10, 11, 12, 13, 14),
+                                           (15, 16, 17, 18, 19), (20, 21, 22, 23, 24))):
+        for point_index, slot in enumerate(slots, start=1):
+            native[slot] = [float(finger_index), 0.0, float(point_index)]
+
+    target_lengths = np.asarray([2.0, 3.0, 4.0, 5.0])
+    scaled = scale_native_manus_long_fingers(native, target_lengths)
+
+    for finger_index, slots in enumerate(((5, 6, 7, 8, 9), (10, 11, 12, 13, 14),
+                                           (15, 16, 17, 18, 19), (20, 21, 22, 23, 24))):
+        scaled_points = np.vstack([scaled[0], scaled[list(slots)]])
+        np.testing.assert_allclose(
+            np.linalg.norm(np.diff(scaled_points, axis=0), axis=1).sum(),
+            target_lengths[finger_index],
+        )
+        native_points = np.vstack([native[0], native[list(slots)]])
+        scale_factor = target_lengths[finger_index] / np.linalg.norm(
+            np.diff(native_points, axis=0), axis=1
+        ).sum()
+        np.testing.assert_allclose(
+            scaled[slots[1]] - scaled[0],
+            (native[slots[1]] - native[0]) * scale_factor,
+        )

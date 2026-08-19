@@ -65,6 +65,30 @@ def test_metaglove_pro_uses_mcp_pip_dip_tip_for_long_fingers():
     np.testing.assert_allclose(landmarks[2], [0.00, 0.02, 0.0])
 
 
+def test_l20_root_mcp_places_manus_mcp_at_second_long_finger_slot():
+    landmarks = manus_raw_nodes_to_mediapipe(
+        _complete_nodes(), transform="identity", layout="l20_root_mcp"
+    )
+    # The virtual root lies halfway between the hand root and MANUS MCP.
+    np.testing.assert_allclose(landmarks[5], [0.01, 0.00, 0.0])
+    # The second point is the actual MANUS MCP; the next two are PIP and TIP.
+    np.testing.assert_allclose(landmarks[6], [0.02, 0.00, 0.0])
+    np.testing.assert_allclose(landmarks[7], [0.02, 0.02, 0.0])
+    np.testing.assert_allclose(landmarks[8], [0.02, 0.07, 0.0])
+
+
+def test_l20_cmc_mcp_uses_manus_pip_ip_dip_tip_for_long_fingers():
+    landmarks = manus_raw_nodes_to_mediapipe(
+        _complete_nodes(), transform="identity", layout="l20_cmc_mcp"
+    )
+    # The four long-finger slots are now PIP, IP, DIP, TIP. MANUS MCP is not
+    # part of the 21-point IK input in this layout.
+    np.testing.assert_allclose(landmarks[5], [0.02, 0.02, 0.0])
+    np.testing.assert_allclose(landmarks[6], [0.02, 0.04, 0.0])
+    np.testing.assert_allclose(landmarks[7], [0.02, 0.05, 0.0])
+    np.testing.assert_allclose(landmarks[8], [0.02, 0.07, 0.0])
+
+
 def test_native_manus_view_preserves_both_ip_and_dip():
     landmarks = manus_raw_nodes_to_native_manus(_complete_nodes())
     assert landmarks.shape == (25, 3)

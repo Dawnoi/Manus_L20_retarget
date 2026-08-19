@@ -7,6 +7,48 @@ from typing import Any
 import numpy as np
 
 
+NATIVE_MANUS_LONG_FINGER_SLOTS = (
+    (5, 6, 7, 8, 9),
+    (10, 11, 12, 13, 14),
+    (15, 16, 17, 18, 19),
+    (20, 21, 22, 23, 24),
+)
+
+
+def scale_native_manus_long_fingers(
+    keypoints: np.ndarray,
+    target_chain_lengths: np.ndarray,
+) -> np.ndarray:
+    """Scale native MANUS long-finger chains to target arc lengths.
+
+    The input is the wrist-relative native MANUS skeleton (25 points). Each
+    long finger is scaled independently about the wrist using the sum of its
+    bone lengths, not its current wrist-to-tip chord. This keeps segment
+    lengths constant while the finger bends. The helper is display-only; it
+    does not alter the 21-point skeleton sent to Wuji IK.
+    """
+    values = np.asarray(keypoints, dtype=np.float64)
+    targets = np.asarray(target_chain_lengths, dtype=np.float64)
+    if values.shape != (25, 3):
+        raise ValueError(f"expected native MANUS keypoints with shape (25, 3), got {values.shape}")
+    if targets.shape != (4,) or not np.isfinite(targets).all() or np.any(targets <= 0.0):
+        raise ValueError("target chain lengths must contain four positive finite values")
+    if not np.isfinite(values).all():
+        raise ValueError("native MANUS keypoints contain non-finite coordinates")
+
+    scaled = values.copy()
+    wrist = scaled[0].copy()
+    for finger_index, slots in enumerate(NATIVE_MANUS_LONG_FINGER_SLOTS):
+        points = np.vstack([wrist, scaled[np.asarray(slots, dtype=np.int64)]])
+        current_length = float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
+        if current_length <= 1e-8:
+            continue
+        scale = float(targets[finger_index] / current_length)
+        indices = np.asarray(slots, dtype=np.int64)
+        scaled[indices] = wrist + (scaled[indices] - wrist) * scale
+    return scaled
+
+
 @dataclass(frozen=True, slots=True)
 class L20RetargetGeometry:
     """Neutral L20 geometry used to rebuild fixed-length finger chains."""

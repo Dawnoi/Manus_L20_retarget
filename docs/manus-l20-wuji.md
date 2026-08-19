@@ -94,21 +94,27 @@ secured, low driver speed/torque, and hardware e-stop available.
 
 ## MANUS Contract
 
-`controller/manus_landmarks.py` constructs this exact order in meters:
+`controller/manus_landmarks.py` constructs this exact order in meters.  The
+L20 launch files default to `manus_layout=l20_cmc_mcp`:
 
 ```text
 0 wrist
 1..4 thumb: MCP, PIP, DIP/IP, TIP
-5..8 index: MCP, PIP, DIP/IP, TIP
-9..12 middle: MCP, PIP, DIP/IP, TIP
-13..16 ring: MCP, PIP, DIP/IP, TIP
-17..20 pinky: MCP, PIP, DIP/IP, TIP
+5..8 index: MANUS PIP, IP, DIP, TIP
+9..12 middle: MANUS PIP, IP, DIP, TIP
+13..16 ring: MANUS PIP, IP, DIP, TIP
+17..20 pinky: MANUS PIP, IP, DIP, TIP
 ```
 
-It reads MANUS `chain_type` and `joint_type`, not `node_id`.  For default
-`distal_mode=dip`, every finger must contain `MCP/PIP/DIP/TIP`; incomplete,
-duplicate, non-finite, or degenerate frames are dropped.  This same conversion
-now also replaces the old fixed-id mapping in `wujihand_controller`.
+For the active L20 layout, `MANUS PIP -> IP` is the root orientation target:
+it drives the L20 metacarpals-to-proximal direction and therefore both MCP
+roll and MCP pitch.  `IP -> DIP` drives the flexion chain and `DIP -> TIP`
+drives the distal direction.  MANUS MCP remains visible in the native cyan
+25-point overlay but is intentionally not used as a four-finger IK input.
+The older `l20_root_mcp` layout remains available for A/B comparison, as do
+the standard `landmark`/`metaglove_pro` layouts for non-L20 consumers.  The
+converter reads MANUS `chain_type` and `joint_type`, not `node_id`; incomplete,
+duplicate, non-finite, or degenerate frames are dropped.
 
 The default coordinate transform is `manus_legacy_wuji`, equivalent to the old
 `[x, -y, z]` branch.  Record a MANUS bag of open hand, fist, thumb-index pinch,

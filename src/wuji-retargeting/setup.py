@@ -1,7 +1,4 @@
-from glob import glob
-import os
-
-from setuptools import find_packages, setup
+from setuptools import setup
 
 
 package_name = "wuji_retargeting"
@@ -9,7 +6,14 @@ package_name = "wuji_retargeting"
 setup(
     name=package_name,
     version="2026.8.3",
-    packages=find_packages(),
+    # Keep description/URDF directories as package data. Some of them contain
+    # __init__.py files upstream, but names such as ``wuji-description`` are
+    # not importable Python package names and confuse colcon's setup.py parser.
+    packages=[
+        "wuji_retargeting",
+        "wuji_retargeting.opt",
+        "wuji_retargeting.viz",
+    ],
     package_data={
         "wuji_retargeting": [
             "wuji-description/CHANGELOG.md",
@@ -31,7 +35,22 @@ setup(
         ),
         ("share/" + package_name, ["package.xml"]),
     ],
-    install_requires=["setuptools"],
+    install_requires=[
+        "setuptools",
+        "numpy>=1.21.0",
+        "nlopt",
+        "pin>=3.8.0",
+        "pyyaml",
+        "scipy>=1.11.0",
+        "wuji-sdk>=0.10.0",
+    ],
+    extras_require={
+        "video": ["mediapipe", "opencv-python"],
+        "realsense": ["mediapipe", "opencv-python", "pyrealsense2"],
+        "zed": ["mediapipe", "opencv-python", "pyzed"],
+        "tuning": ["mujoco>=3.6"],
+    },
+    python_requires=">=3.10",
     zip_safe=True,
     maintainer="Wuji Robotics",
     maintainer_email="dev@wuji.com",

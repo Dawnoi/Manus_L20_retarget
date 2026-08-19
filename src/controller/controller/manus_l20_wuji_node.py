@@ -287,10 +287,25 @@ class ManusL20WujiNode(Node):
         if self._reported_landmark_contract:
             return
         self._reported_landmark_contract = True
-        palm_width_m = float(np.linalg.norm(keypoints[17] - keypoints[5]))
+        palm_indices = (
+            (18, 6)
+            if self._manus_layout == "l20_root_mcp"
+            else (17, 5)
+        )
+        palm_width_m = float(np.linalg.norm(keypoints[palm_indices[0]] - keypoints[palm_indices[1]]))
+        contract = (
+            "thumb=CMC,MCP,IP,TIP; long=root,MCP,PIP,TIP"
+            if self._manus_layout == "l20_root_mcp"
+            else (
+                "thumb=CMC,MCP,IP,TIP; long=PIP,IP,DIP,TIP"
+                if self._manus_layout == "l20_cmc_mcp"
+                else "thumb=CMC,MCP,IP,TIP; long=MCP,PIP,DIP,TIP"
+            )
+        )
         self.get_logger().info(
             "MANUS 21-point contract: order=MediaPipe wrist/thumb/index/middle/ring/pinky, "
-            f"unit=meters, first-frame palm_width={palm_width_m:.4f}m"
+            f"layout={self._manus_layout}, chain={contract}, unit=meters, "
+            f"first-frame palm_width={palm_width_m:.4f}m"
         )
         if not 0.015 <= palm_width_m <= 0.20:
             self.get_logger().warn(
@@ -318,7 +333,11 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--estop-topic", default="/l20/estop")
     parser.add_argument("--manus-transform", default="manus_legacy_wuji")
     parser.add_argument("--distal-mode", default="dip", choices=("dip", "ip"))
-    parser.add_argument("--manus-layout", default="metaglove_pro", choices=("landmark", "metaglove_pro"))
+    parser.add_argument(
+        "--manus-layout",
+        default="l20_cmc_mcp",
+        choices=("landmark", "metaglove_pro", "l20_root_mcp", "l20_cmc_mcp"),
+    )
     parser.add_argument("--control-rate", type=float, default=DEFAULT_CONTROL_RATE_HZ)
     parser.add_argument("--watchdog-timeout", type=float, default=DEFAULT_WATCHDOG_TIMEOUT_SEC)
     parser.add_argument("--finger-flexion-calibration")
