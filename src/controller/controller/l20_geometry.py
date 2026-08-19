@@ -14,6 +14,11 @@ NATIVE_MANUS_LONG_FINGER_SLOTS = (
     (20, 21, 22, 23, 24),
 )
 
+# The L20-native 25-point contract keeps the five joints reported by MANUS
+# for each long finger.  Thumb slots remain the four-point Wuji thumb chain;
+# there is no MANUS thumb IP landmark.
+NATIVE_L20_LONG_FINGER_SLOTS = NATIVE_MANUS_LONG_FINGER_SLOTS
+
 
 def scale_native_manus_long_fingers(
     keypoints: np.ndarray,
@@ -56,6 +61,11 @@ class L20RetargetGeometry:
     neutral_keypoints: np.ndarray
     segment_lengths: np.ndarray
     segment_directions: np.ndarray
+    # Native L20 long-finger geometry is optional for backwards compatibility
+    # with callers that only use the 21-point Wuji target path.
+    native_neutral_keypoints: np.ndarray | None = None
+    native_long_segment_lengths: np.ndarray | None = None
+    native_long_segment_directions: np.ndarray | None = None
 
     @classmethod
     def from_retargeter(cls, retargeter: Any) -> "L20RetargetGeometry":
@@ -68,10 +78,21 @@ class L20RetargetGeometry:
         neutral_qpos = np.zeros(robot.model.nq, dtype=np.float64)
         neutral_keypoints = _robot_keypoints_from_fk(robot, link_naming, neutral_qpos)
         segment_lengths, segment_directions = _l20_target_segment_geometry(robot, link_naming)
+        native_link_naming = dict(link_naming)
+        native_link_naming["flex_link_naming"] = optimizer_cfg.get("flex_link_naming", {})
+        native_neutral_keypoints = _native_l20_keypoints_from_fk(
+            robot, native_link_naming, neutral_qpos
+        )
+        native_lengths, native_directions = _native_l20_long_segment_geometry(
+            native_neutral_keypoints
+        )
         return cls(
             neutral_keypoints=neutral_keypoints,
             segment_lengths=segment_lengths,
             segment_directions=segment_directions,
+            native_neutral_keypoints=native_neutral_keypoints,
+            native_long_segment_lengths=native_lengths,
+            native_long_segment_directions=native_directions,
         )
 
     def full_hand_target_keypoints(self, keypoints: np.ndarray) -> np.ndarray:
@@ -98,6 +119,84 @@ class L20RetargetGeometry:
                 )
                 target[to_index] = target_previous
         return target
+
+    def native_25_target_keypoints(self, keypoints: np.ndarray) -> np.ndarray:
+        """Rebuild a fixed-length L20-native 25-point target.
+
+        ``keypoints`` must use the MANUS-native layout: wrist, four thumb
+        joints, then five joints for each long finger.  The long-finger root
+        (MANUS MCP -> L20 ``metacarpals``) is anchored at the neutral L20
+        position.  The four remaining segment directions come directly from
+        MANUS MCP->PIP, PIP->IP, IP->DIP, and DIP->TIP, while every segment
+        length comes from the L20 URDF.  This gives a one-to-one point
+        topology without allowing MANUS bone lengths to change the L20 model.
+
+        The thumb continues to use the existing four-point Wuji geometry.
+        """
+        source = np.asarray(keypoints, dtype=np.float64)
+        if source.shape != (25, 3):
+            raise ValueError(f"expected native keypoints with shape (25, 3), got {source.shape}")
+        if not np.isfinite(source).all():
+            raise ValueError("native keypoints contain non-finite coordinates")
+        if (
+            self.native_neutral_keypoints is None
+            or self.native_long_segment_lengths is None
+            or self.native_long_segment_directions is None
+        ):
+            raise ValueError(
+                "native L20 geometry is unavailable; construct via "
+                "L20RetargetGeometry.from_retargeter()"
+            )
+        neutral = np.asarray(self.native_neutral_keypoints, dtype=np.float64)
+        lengths = np.asarray(self.native_long_segment_lengths, dtype=np.float64)
+        fallback = np.asarray(self.native_long_segment_directions, dtype=np.float64)
+        if neutral.shape != (25, 3) or lengths.shape != (4, 5) or fallback.shape != (4, 5, 3):
+            raise ValueError("invalid native L20 geometry shapes")
+
+        # Keep the wrist and thumb compatible with the established 21-point
+        # target builder.  The native thumb occupies the same slots 1..4.
+        target = source.copy()
+        target[0] = source[0]
+        target[1:5] = self._fixed_chain_target(
+            source[0:5], neutral[0:5], self.segment_lengths[0], self.segment_directions[0]
+        )[1:5]
+
+        for finger_index, slots in enumerate(NATIVE_L20_LONG_FINGER_SLOTS):
+            root = slots[0]
+            target[root] = neutral[root]
+            previous = target[root].copy()
+            for segment_index, (from_slot, to_slot) in enumerate(
+                zip(slots[:-1], slots[1:]), start=1
+            ):
+                direction = _direction_or_fallback(
+                    source[to_slot] - source[from_slot],
+                    fallback[finger_index, segment_index],
+                )
+                previous = previous + direction * lengths[finger_index, segment_index]
+                target[to_slot] = previous
+        return target
+
+    def _fixed_chain_target(
+        self,
+        source: np.ndarray,
+        neutral: np.ndarray,
+        lengths: np.ndarray,
+        fallback: np.ndarray,
+    ) -> np.ndarray:
+        """Build the existing four-point fixed-length chain for the thumb."""
+        result = np.asarray(source, dtype=np.float64).copy()
+        result[0] = source[0]
+        result[1] = neutral[1]
+        previous = result[1].copy()
+        for segment_index, (from_index, to_index) in enumerate(
+            zip(range(1, 4), range(2, 5)), start=1
+        ):
+            direction = _direction_or_fallback(
+                source[to_index] - source[from_index], fallback[segment_index]
+            )
+            previous = previous + direction * lengths[segment_index]
+            result[to_index] = previous
+        return result
 
 
 def _l20_target_segment_geometry(
@@ -126,6 +225,52 @@ def _l20_target_segment_geometry(
     return lengths, directions
 
 
+def _native_l20_long_segment_geometry(
+    native_keypoints: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return fixed lengths/directions for the four native long-finger chains.
+
+    ``native_keypoints`` is the 25-point L20 FK layout.  The first segment
+    (wrist -> metacarpals) is retained for diagnostics; the target builder
+    anchors metacarpals and uses segments 1..4 to follow MANUS directions.
+    """
+    points = np.asarray(native_keypoints, dtype=np.float64)
+    if points.shape != (25, 3):
+        raise ValueError(f"expected native L20 keypoints with shape (25, 3), got {points.shape}")
+    lengths = np.empty((4, 5), dtype=np.float64)
+    directions = np.empty((4, 5, 3), dtype=np.float64)
+    for finger_index, slots in enumerate(NATIVE_L20_LONG_FINGER_SLOTS):
+        chain = np.concatenate(([0], np.asarray(slots, dtype=np.int64)))
+        for segment_index, (from_index, to_index) in enumerate(
+            zip(chain[:-1], chain[1:])
+        ):
+            vector = points[to_index] - points[from_index]
+            length = float(np.linalg.norm(vector))
+            if length <= 1e-8:
+                raise ValueError(
+                    "L20 native target segment length is degenerate: "
+                    f"finger={finger_index}, segment={segment_index}"
+                )
+            lengths[finger_index, segment_index] = length
+            directions[finger_index, segment_index] = vector / length
+    return lengths, directions
+
+
+def native_l20_keypoints_from_fk(
+    robot: Any,
+    link_naming: dict[str, Any],
+    qpos: np.ndarray,
+) -> np.ndarray:
+    """Return L20 FK in the native 25-point MANUS/L20 layout.
+
+    Long fingers use ``metacarpals, proximal, middle, distal, tip``.  The
+    ``flex_link_naming.dip`` role resolves the mechanically mimicked distal
+    link, so the returned point is the actual L20 FK point rather than an
+    independently invented DOF.
+    """
+    return _native_l20_keypoints_from_fk(robot, link_naming, qpos)
+
+
 def _robot_keypoints_from_fk(
     robot: Any,
     link_naming: dict[str, Any],
@@ -149,6 +294,53 @@ def _robot_keypoints_from_fk(
     return points
 
 
+def _native_l20_keypoints_from_fk(
+    robot: Any,
+    link_naming: dict[str, Any],
+    qpos: np.ndarray,
+) -> np.ndarray:
+    """Resolve L20 links into a 25-point native layout."""
+    values = np.asarray(qpos, dtype=np.float64)
+    robot.compute_forward_kinematics(values)
+    prefix = str(link_naming.get("prefix", ""))
+    fingers = list(link_naming.get("fingers", []))
+    if len(fingers) != 5:
+        raise ValueError("retargeter link_naming must define five fingers")
+
+    points = np.empty((25, 3), dtype=np.float64)
+    points[0] = _link_pose(robot, prefix + str(link_naming["palm"]))
+    for finger_index, finger in enumerate(fingers):
+        if finger_index == 0:
+            start = 1
+            for point_offset, role in enumerate(("link1", "pip", "dip", "tip")):
+                link_name = prefix + _link_name_for_role(
+                    link_naming, role, finger_index, str(finger)
+                )
+                points[start + point_offset] = _link_pose(robot, link_name)
+            continue
+
+        slots = NATIVE_L20_LONG_FINGER_SLOTS[finger_index - 1]
+        roles = ("link1", "pip", "dip", "native_distal", "tip")
+        for point_offset, role in enumerate(roles):
+            if role == "native_distal":
+                flex_naming = link_naming.get("flex_link_naming", {})
+                value = flex_naming.get("dip")
+                if value is None:
+                    raise ValueError(
+                        "optimizer.link_naming.flex_link_naming.dip is required "
+                        "for native 25-point L20 FK"
+                    )
+                link_name = prefix + _link_name_from_value(
+                    value, finger_index, str(finger)
+                )
+            else:
+                link_name = prefix + _link_name_for_role(
+                    link_naming, role, finger_index, str(finger)
+                )
+            points[slots[point_offset]] = _link_pose(robot, link_name)
+    return points
+
+
 def _link_pose(robot: Any, link_name: str) -> np.ndarray:
     """Resolve a link name and return its world position."""
     try:
@@ -165,6 +357,13 @@ def _link_name_for_role(
     finger: str,
 ) -> str:
     value = link_naming[role]
+    if isinstance(value, (list, tuple)):
+        value = value[finger_index]
+    return str(value).format(finger=finger)
+
+
+def _link_name_from_value(value: Any, finger_index: int, finger: str) -> str:
+    """Resolve a scalar/list link-name template from a naming block."""
     if isinstance(value, (list, tuple)):
         value = value[finger_index]
     return str(value).format(finger=finger)

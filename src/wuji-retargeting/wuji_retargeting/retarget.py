@@ -13,6 +13,7 @@ Usage:
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 from typing import Optional, Tuple
 
@@ -21,6 +22,137 @@ import yaml
 
 from .opt import BaseOptimizer, LPFilter
 from .mediapipe import apply_mediapipe_transformations
+
+
+class PartitionedFingerOptimizer:
+    """Solve thumb and long fingers in independent NLopt problems.
+
+    Wuji's loss is written as a full-hand objective, so a single SLSQP call
+    can change the thumb solution when long-finger targets change, even when
+    the Cartesian thumb target is unchanged.  This wrapper gives the thumb
+    and long fingers separate optimizer state and merges only their disjoint
+    qpos indices after solving.
+    """
+
+    def __init__(self, config: dict):
+        retarget_config = config.setdefault("retarget", {})
+        all_fingers = ("thumb", "index", "middle", "ring", "pinky")
+        configured = retarget_config.get("wuji_ik_fingers", all_fingers)
+        configured = tuple(str(value).strip().lower() for value in configured)
+        if "thumb" not in configured:
+            raise ValueError(
+                "retarget.isolate_thumb_ik requires thumb in wuji_ik_fingers"
+            )
+        long_fingers = tuple(finger for finger in all_fingers[1:] if finger in configured)
+        if not long_fingers:
+            raise ValueError(
+                "retarget.isolate_thumb_ik requires at least one long Wuji finger"
+            )
+
+        thumb_config = deepcopy(config)
+        thumb_config.setdefault("retarget", {})["wuji_ik_fingers"] = ["thumb"]
+        long_config = deepcopy(config)
+        long_config.setdefault("retarget", {})["wuji_ik_fingers"] = list(long_fingers)
+
+        self.thumb_optimizer = BaseOptimizer.from_config(thumb_config)
+        self.long_optimizer = BaseOptimizer.from_config(long_config)
+        self.config = config
+        self.robot = self.thumb_optimizer.robot
+        self.num_joints = self.thumb_optimizer.num_joints
+
+        thumb_indices = getattr(self.thumb_optimizer, "_active_qpos_indices", None)
+        long_indices = getattr(self.long_optimizer, "_active_qpos_indices", None)
+        if thumb_indices is None or long_indices is None:
+            raise TypeError(
+                "retarget.isolate_thumb_ik requires AdaptiveOptimizerAnalytical"
+            )
+        self.thumb_qpos_indices = np.asarray(thumb_indices, dtype=np.int64)
+        self.long_qpos_indices = np.asarray(long_indices, dtype=np.int64)
+        overlap = np.intersect1d(self.thumb_qpos_indices, self.long_qpos_indices)
+        if overlap.size:
+            raise ValueError(
+                "thumb and long-finger qpos partitions overlap: "
+                f"{overlap.tolist()}"
+            )
+        self.last_qpos: Optional[np.ndarray] = None
+
+    def solve(
+        self,
+        mediapipe_keypoints: np.ndarray,
+        last_qpos: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        previous = self.last_qpos if last_qpos is None else np.asarray(last_qpos)
+        thumb_qpos = self.thumb_optimizer.solve(
+            mediapipe_keypoints,
+            last_qpos=previous,
+        )
+        # Start the long-finger solve from the thumb result.  Its objective
+        # and regularizer only touch long-finger qpos, so the thumb values are
+        # retained exactly when the two solutions are merged below.
+        long_qpos = self.long_optimizer.solve(
+            mediapipe_keypoints,
+            last_qpos=thumb_qpos,
+        )
+        merged = np.asarray(thumb_qpos, dtype=np.float64).copy()
+        merged[self.long_qpos_indices] = long_qpos[self.long_qpos_indices]
+        self.last_qpos = merged.copy()
+        return merged.astype(np.float32)
+
+    def solve_native25(
+        self,
+        thumb_keypoints: np.ndarray,
+        native_keypoints: np.ndarray,
+        last_qpos: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        """Solve the calibrated thumb and native five-point long fingers.
+
+        The thumb keeps Wuji's established 21-point objective. Long fingers
+        are solved by the native-25 objective, so MANUS MCP/PIP/IP/DIP/TIP
+        map to the corresponding L20 metacarpals/proximal/middle/distal/tip
+        links without compressing the chain first.
+        """
+        thumb_values = np.asarray(thumb_keypoints, dtype=np.float64)
+        native_values = np.asarray(native_keypoints, dtype=np.float64)
+        if thumb_values.shape != (21, 3):
+            raise ValueError(f"expected thumb keypoints with shape (21, 3), got {thumb_values.shape}")
+        if native_values.shape != (25, 3):
+            raise ValueError(f"expected native keypoints with shape (25, 3), got {native_values.shape}")
+        previous = self.last_qpos if last_qpos is None else np.asarray(last_qpos)
+        thumb_qpos = self.thumb_optimizer.solve(thumb_values, last_qpos=previous)
+        long_solver = getattr(self.long_optimizer, "solve_native25", None)
+        if long_solver is None:
+            raise TypeError("native-25 layout requires AdaptiveOptimizerAnalytical")
+        long_qpos = long_solver(native_values, last_qpos=thumb_qpos)
+        merged = np.asarray(thumb_qpos, dtype=np.float64).copy()
+        merged[self.long_qpos_indices] = long_qpos[self.long_qpos_indices]
+        self.last_qpos = merged.copy()
+        return merged.astype(np.float32)
+
+    def compute_cost(
+        self,
+        qpos: np.ndarray,
+        mediapipe_keypoints: np.ndarray,
+    ) -> float:
+        return float(
+            self.thumb_optimizer.compute_cost(qpos, mediapipe_keypoints)
+            + self.long_optimizer.compute_cost(qpos, mediapipe_keypoints)
+        )
+
+    def _compute_pinch_alpha(self, mediapipe_keypoints: np.ndarray) -> np.ndarray:
+        thumb_alpha = self.thumb_optimizer._compute_pinch_alpha(mediapipe_keypoints)
+        long_alpha = self.long_optimizer._compute_pinch_alpha(mediapipe_keypoints)
+        result = np.asarray(long_alpha, dtype=np.float64).copy()
+        result[0] = thumb_alpha[0]
+        return result
+
+    def reset(self) -> None:
+        self.thumb_optimizer.last_qpos = None
+        self.long_optimizer.last_qpos = None
+        self.last_qpos = None
+
+    def __getattr__(self, name):
+        """Expose the regular optimizer attributes to existing callers."""
+        return getattr(self.thumb_optimizer, name)
 
 
 class Retargeter:
@@ -56,11 +188,28 @@ class Retargeter:
             config['optimizer'] = {}
         config['optimizer']['hand_side'] = self.hand_side
 
-        # Create optimizer
-        self.optimizer = BaseOptimizer.from_config(config)
+        # Create optimizer. L20 can explicitly isolate the calibrated thumb
+        # from the four-finger objective; generic Wuji configurations retain
+        # the original single full-hand optimizer by default.
+        retarget_config = config.get('retarget', {})
+        split_thumb = bool(
+            retarget_config.get('split_thumb_optimizer', False)
+            or retarget_config.get('isolate_thumb_ik', False)
+        )
+        if split_thumb:
+            optimizer_type = config.get('optimizer', {}).get(
+                'type', 'AdaptiveOptimizerAnalytical'
+            )
+            if optimizer_type != 'AdaptiveOptimizerAnalytical':
+                raise ValueError(
+                    "retarget.split_thumb_optimizer requires "
+                    "optimizer.type=AdaptiveOptimizerAnalytical"
+                )
+            self.optimizer = PartitionedFingerOptimizer(config)
+        else:
+            self.optimizer = BaseOptimizer.from_config(config)
 
         # Create low-pass filter
-        retarget_config = config.get('retarget', {})
         lp_alpha = retarget_config.get('lp_alpha', 0.2)
         self.lp_filter = LPFilter(lp_alpha)
 
@@ -115,7 +264,12 @@ class Retargeter:
 
 
     @classmethod
-    def from_yaml(cls, yaml_path: str, hand_side: str = "right") -> "Retargeter":
+    def from_yaml(
+        cls,
+        yaml_path: str,
+        hand_side: str = "right",
+        keypoint_layout: str | None = None,
+    ) -> "Retargeter":
         """Create retargeter from YAML configuration file.
 
         Records the yaml's parent directory in ``config['__yaml_dir']`` so that
@@ -125,6 +279,8 @@ class Retargeter:
         Args:
             yaml_path: Path to YAML configuration file
             hand_side: 'left' or 'right'
+            keypoint_layout: Optional runtime override for the Wuji input
+                semantics used by a selected MANUS layout.
 
         Returns:
             Retargeter instance
@@ -133,6 +289,8 @@ class Retargeter:
         with open(yaml_path, 'r') as f:
             config = yaml.safe_load(f)
         config['__yaml_dir'] = str(yaml_path.parent)
+        if keypoint_layout is not None:
+            config.setdefault('retarget', {})['keypoint_layout'] = str(keypoint_layout)
         return cls(config, hand_side)
 
     @classmethod
@@ -152,6 +310,7 @@ class Retargeter:
         self,
         raw_keypoints: np.ndarray,
         apply_filter: bool = True,
+        frame_keypoints: np.ndarray | None = None,
     ) -> np.ndarray:
         """Retarget raw MediaPipe keypoints to joint angles.
 
@@ -162,7 +321,7 @@ class Retargeter:
         Returns:
             qpos: (20,) joint angles
         """
-        mediapipe_kp = self.transform_keypoints(raw_keypoints)
+        mediapipe_kp = self.transform_keypoints(raw_keypoints, frame_keypoints)
 
         # Solve IK
         qpos = self.optimizer.solve(mediapipe_kp)
@@ -177,6 +336,7 @@ class Retargeter:
         self,
         raw_keypoints: np.ndarray,
         apply_filter: bool = True,
+        frame_keypoints: np.ndarray | None = None,
     ) -> Tuple[np.ndarray, dict]:
         """Retarget with verbose output for visualization.
 
@@ -192,7 +352,7 @@ class Retargeter:
                 - cost: Optimization cost
                 - pinch_alphas: (AdaptiveOptimizer only) alpha values
         """
-        mediapipe_kp = self.transform_keypoints(raw_keypoints)
+        mediapipe_kp = self.transform_keypoints(raw_keypoints, frame_keypoints)
 
         # Solve IK
         qpos = self.optimizer.solve(mediapipe_kp)
@@ -217,9 +377,24 @@ class Retargeter:
 
         return filtered_qpos, verbose_dict
 
-    def transform_keypoints(self, raw_keypoints: np.ndarray) -> np.ndarray:
-        """Return input landmarks in the exact Wuji wrist frame used by IK."""
-        mediapipe_kp = apply_mediapipe_transformations(raw_keypoints, self.hand_side)
+    def transform_keypoints(
+        self,
+        raw_keypoints: np.ndarray,
+        frame_keypoints: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Return landmarks in the Wuji frame.
+
+        ``frame_keypoints`` optionally supplies the raw MANUS wrist, index MCP,
+        and middle MCP used to estimate the palm frame.  Keeping those frame
+        references separate from the 21-point IK layout prevents a layout that
+        replaces MCP slots with PIP/IP from rotating the whole hand, including
+        the thumb target.
+        """
+        mediapipe_kp = apply_mediapipe_transformations(
+            raw_keypoints,
+            self.hand_side,
+            frame_keypoints=frame_keypoints,
+        )
         if self.rotation_xyz:
             mediapipe_kp = self._apply_rotation(mediapipe_kp)
         if abs(self.palm_rotation_ccw_deg) > 1e-12:
@@ -244,6 +419,114 @@ class Retargeter:
         if np.any(np.abs(self.finger_rotation_deg) > 1e-12):
             mediapipe_kp = self._apply_finger_rotations(mediapipe_kp)
         return mediapipe_kp
+
+    def transform_native_keypoints(
+        self,
+        raw_keypoints: np.ndarray,
+        frame_keypoints: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Transform a native MANUS 25-point skeleton into the Wuji frame.
+
+        This mirrors ``transform_keypoints`` exactly, including palm-frame
+        registration and calibration rotations. The only topology-specific
+        operations are long-finger roots at 5/10/15/20 and five-point rigid
+        chains instead of the compressed 21-point starts at 5/9/13/17.
+        """
+        values = np.asarray(raw_keypoints, dtype=np.float64)
+        if values.shape != (25, 3):
+            raise ValueError(f"expected native keypoints with shape (25, 3), got {values.shape}")
+        native = apply_mediapipe_transformations(
+            values, self.hand_side, frame_keypoints=frame_keypoints
+        )
+        if self.rotation_xyz:
+            native = self._apply_rotation(native)
+        if abs(self.palm_rotation_ccw_deg) > 1e-12:
+            native = self._apply_palm_rotation(native)
+        wrist = native[0].copy()
+        native = wrist + (native - wrist) * self.mediapipe_scale
+        if self.palm_width_scale != 1.0:
+            native = self._apply_native_palm_width_scale(native)
+        if self.palm_gap_scale is not None:
+            native = self._apply_native_palm_gap_scale(native)
+        if np.any(np.abs(self.thumb_wrist_cmc_rotation_deg) > 1e-12):
+            native = self._apply_thumb_wrist_cmc_rotation(native)
+        if abs(self.thumb_wrist_cmc_length_scale - 1.0) > 1e-12:
+            native = self._apply_thumb_wrist_cmc_length_scale(native)
+        if np.any(np.abs(self.thumb_cmc_mcp_zero_offset_deg) > 1e-12):
+            native = self._apply_thumb_cmc_mcp_zero_offset(native)
+        if np.any(np.abs(self.long_finger_rotation_deg) > 1e-12):
+            native = self._apply_native_long_finger_rotations(native)
+        if np.any(np.abs(self.finger_rotation_deg) > 1e-12):
+            native = self._apply_native_finger_rotations(native)
+        return native
+
+    def _apply_native_palm_width_scale(self, keypoints: np.ndarray) -> np.ndarray:
+        starts = (5, 10, 15, 20)
+        mcp_points = keypoints[list(starts)]
+        palm_center = np.mean(mcp_points, axis=0)
+        spread_axis = keypoints[20] - keypoints[5]
+        norm = np.linalg.norm(spread_axis)
+        if norm <= 1e-8:
+            return keypoints
+        spread_axis /= norm
+        scaled = keypoints.copy()
+        for start in starts:
+            offset = keypoints[start] - palm_center
+            lateral = np.dot(offset, spread_axis) * spread_axis
+            scaled_root = palm_center + lateral * self.palm_width_scale + (offset - lateral)
+            scaled[start:start + 5] += scaled_root - keypoints[start]
+        return scaled
+
+    def _apply_native_palm_gap_scale(self, keypoints: np.ndarray) -> np.ndarray:
+        starts = (5, 10, 15, 20)
+        mcp_points = keypoints[list(starts)]
+        spread_axis = keypoints[20] - keypoints[5]
+        norm = np.linalg.norm(spread_axis)
+        if norm <= 1e-8:
+            return keypoints
+        spread_axis /= norm
+        center = np.mean(mcp_points, axis=0)
+        coords = (mcp_points - center) @ spread_axis
+        order = np.argsort(coords)
+        sorted_coords = coords[order]
+        gaps = np.diff(sorted_coords)
+        if np.any(gaps <= 1e-8):
+            return keypoints
+        scaled_gaps = gaps * self.palm_gap_scale
+        new_coords = np.empty_like(sorted_coords)
+        new_coords[0] = 0.0
+        new_coords[1:] = np.cumsum(scaled_gaps)
+        new_coords -= np.mean(new_coords)
+        scaled = keypoints.copy()
+        for index, old, new in zip(np.asarray(starts)[order], sorted_coords, new_coords):
+            scaled[index:index + 5] += (new - old) * spread_axis
+        return scaled
+
+    def _apply_native_long_finger_rotations(self, keypoints: np.ndarray) -> np.ndarray:
+        from scipy.spatial.transform import Rotation
+
+        rotated = keypoints.copy()
+        for start, angles_deg in zip((5, 10, 15, 20), self.long_finger_rotation_deg):
+            if np.all(np.abs(angles_deg) <= 1e-12):
+                continue
+            rot = Rotation.from_euler('xyz', angles_deg, degrees=True).as_matrix()
+            root = keypoints[start].copy()
+            rotated[start + 1:start + 5] = (keypoints[start + 1:start + 5] - root) @ rot.T + root
+        return rotated
+
+    def _apply_native_finger_rotations(self, keypoints: np.ndarray) -> np.ndarray:
+        from scipy.spatial.transform import Rotation
+
+        starts = (1, 5, 10, 15, 20)
+        ends = (5, 10, 15, 20, 25)
+        rotated = keypoints.copy()
+        for start, end, angle_deg in zip(starts, ends, self.finger_rotation_deg):
+            if abs(angle_deg) <= 1e-12:
+                continue
+            rot = Rotation.from_euler('x', float(angle_deg), degrees=True).as_matrix()
+            root = keypoints[start].copy()
+            rotated[start + 1:end] = (keypoints[start + 1:end] - root) @ rot.T + root
+        return rotated
 
     def _apply_palm_rotation(self, keypoints: np.ndarray) -> np.ndarray:
         """Rotate the wrist-centered skeleton in the palm plane around +X."""
@@ -485,7 +768,10 @@ class Retargeter:
     def reset(self):
         """Reset all state (filter and optimizer)."""
         self.lp_filter.reset()
-        self.optimizer.last_qpos = None
+        if hasattr(self.optimizer, "reset"):
+            self.optimizer.reset()
+        else:
+            self.optimizer.last_qpos = None
 
     @property
     def num_joints(self) -> int:

@@ -95,32 +95,58 @@ secured, low driver speed/torque, and hardware e-stop available.
 ## MANUS Contract
 
 `controller/manus_landmarks.py` constructs this exact order in meters.  The
-L20 launch files default to `manus_layout=l20_cmc_mcp`:
+L20 launch files default to `manus_layout=l20_root_mcp`:
 
 ```text
 0 wrist
 1..4 thumb: MCP, PIP, DIP/IP, TIP
-5..8 index: MANUS PIP, IP, DIP, TIP
-9..12 middle: MANUS PIP, IP, DIP, TIP
-13..16 ring: MANUS PIP, IP, DIP, TIP
-17..20 pinky: MANUS PIP, IP, DIP, TIP
+5..8 index: virtual root, MANUS MCP, MANUS PIP, MANUS TIP
+9..12 middle: virtual root, MANUS MCP, MANUS PIP, MANUS TIP
+13..16 ring: virtual root, MANUS MCP, MANUS PIP, MANUS TIP
+17..20 pinky: virtual root, MANUS MCP, MANUS PIP, MANUS TIP
 ```
 
-For the active L20 layout, `MANUS PIP -> IP` is the root orientation target:
-it drives the L20 metacarpals-to-proximal direction and therefore both MCP
-roll and MCP pitch.  `IP -> DIP` drives the flexion chain and `DIP -> TIP`
-drives the distal direction.  MANUS MCP remains visible in the native cyan
-25-point overlay but is intentionally not used as a four-finger IK input.
-The older `l20_root_mcp` layout remains available for A/B comparison, as do
-the standard `landmark`/`metaglove_pro` layouts for non-L20 consumers.  The
-converter reads MANUS `chain_type` and `joint_type`, not `node_id`; incomplete,
-duplicate, non-finite, or degenerate frames are dropped.
+The virtual root is placed halfway between the MANUS wrist root and each
+finger's MCP.  Thus `landmarks[6/10/14/18]` are the real MANUS MCP points, and
+the `MCP -> PIP` vector is available without forcing either point to coincide
+with an L20 link.  The standard `landmark`/`metaglove_pro` layouts remain
+available for non-L20 consumers.  The converter reads MANUS `chain_type` and
+`joint_type`, not `node_id`; incomplete, duplicate, non-finite, or degenerate
+frames are dropped.  This same conversion now also replaces the old fixed-id
+mapping in `wujihand_controller`.
 
 The default coordinate transform is `manus_legacy_wuji`, equivalent to the old
 `[x, -y, z]` branch.  Record a MANUS bag of open hand, fist, thumb-index pinch,
 and four-finger spread before tuning.  First verify the 21-point order and
 left/right orientation from the bag; then adjust only
 `retarget.mediapipe_rotation` and `segment_scaling` in the L20 retarget YAML.
+
+### Native 25-Point L20 Layout
+
+`manus_layout:=l20_native_25` keeps the existing calibrated thumb path, but
+uses a distinct five-point Cartesian target for every long finger:
+
+```text
+MANUS MCP -> L20 metacarpals
+MANUS PIP -> L20 proximal
+MANUS IP  -> L20 middle
+MANUS DIP -> L20 distal (URDF mimic observation)
+MANUS TIP -> L20 tip
+```
+
+The cyan target uses the corresponding L20 URDF segment lengths. The yellow
+overlay is the transformed native MANUS 25-point skeleton, and the white
+overlay is L20 FK in that same 25-point topology. The distal point remains
+coupled to PIP by the L20 URDF; it is constrained by IK but does not introduce
+an additional command joint.
+
+Run it first in MuJoCo with all four long fingers on IK:
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  manus_layout:=l20_native_25 \
+  ergonomics_fingers:=none
+```
 
 ## L20 Calibration
 

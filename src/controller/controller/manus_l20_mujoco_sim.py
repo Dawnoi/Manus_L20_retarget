@@ -28,11 +28,16 @@ from .l20_four_finger_ergonomics import (
     apply_four_finger_slots,
     parse_ergonomics_fingers,
 )
-from .l20_geometry import L20RetargetGeometry, scale_native_manus_long_fingers
+from .l20_geometry import (
+    L20RetargetGeometry,
+    native_l20_keypoints_from_fk,
+    scale_native_manus_long_fingers,
+)
 from .manus_landmarks import (
     TRANSFORMS,
     manus_raw_nodes_to_mediapipe,
     manus_raw_nodes_to_native_manus,
+    manus_raw_nodes_to_palm_frame_reference,
 )
 
 
@@ -86,7 +91,20 @@ class ManusL20MujocoSim(Node):
                 f"got {thumb_sim_mode!r}"
             )
         self._thumb_sim_mode = thumb_sim_mode
-        self._retargeter = Retargeter.from_yaml(retarget_config, side)
+        retarget_layout = (
+            "l20_cmc_mcp"
+            if manus_layout == "l20_cmc_mcp"
+            else "l20_native_25"
+            if manus_layout == "l20_native_25"
+            else "l20_root_mcp"
+            if manus_layout == "l20_root_mcp"
+            else "standard"
+        )
+        self._retargeter = Retargeter.from_yaml(
+            retarget_config,
+            side,
+            keypoint_layout=retarget_layout,
+        )
         if not 0.0 < filter_alpha <= 1.0:
             raise ValueError(f"filter_alpha must be in (0, 1], got {filter_alpha}")
         # The viewer compares each MANUS frame with the L20 pose from that same
@@ -119,8 +137,8 @@ class ManusL20MujocoSim(Node):
                         # Draw native MANUS long-finger chains in cyan. The
                         # overlay is display-only and does not enter IK.
                         "enabled": True,
-                        "color": [0.0, 1.0, 1.0, 1.0],
-                        "line_color": [0.0, 1.0, 1.0, 0.95],
+                        "color": [1.0, 0.9, 0.0, 0.90] if manus_layout == "l20_native_25" else [0.0, 1.0, 1.0, 1.0],
+                        "line_color": [1.0, 0.9, 0.0, 0.85] if manus_layout == "l20_native_25" else [0.0, 1.0, 1.0, 0.95],
                         "point_size": 0.0045,
                         "line_width": 0.0025,
                         # The native skeleton is first put through the same
@@ -128,7 +146,7 @@ class ManusL20MujocoSim(Node):
                         # This display rotation then aligns it with MuJoCo.
                         # MANUS native frame is rotated -90 degrees around X
                         # to match the MuJoCo wrist display frame.
-                        "rotation_xyz": [0.0, 0.0, -90.0],
+                        "rotation_xyz": [0.0, 0.0, 0.0] if manus_layout == "l20_native_25" else [0.0, 0.0, -90.0],
                         "mirror": [1.0, 1.0, 1.0],
                     },
                     "mediapipe_input": {
@@ -176,13 +194,7 @@ class ManusL20MujocoSim(Node):
             self._l20_target_segment_lengths,
             self._l20_target_segment_directions,
         ) = self._l20_target_segment_geometry()
-        self._geometry = L20RetargetGeometry(
-            neutral_keypoints=self._robot_keypoints_from_fk(
-                np.zeros(self._retargeter.optimizer.robot.model.nq, dtype=np.float64)
-            ),
-            segment_lengths=self._l20_target_segment_lengths,
-            segment_directions=self._l20_target_segment_directions,
-        )
+        self._geometry = L20RetargetGeometry.from_retargeter(self._retargeter)
         self._l20_neutral_keypoints = self._robot_keypoints_from_fk(
             np.zeros(self._retargeter.optimizer.robot.model.nq, dtype=np.float64)
         )
@@ -205,6 +217,7 @@ class ManusL20MujocoSim(Node):
             self._l20_thumb_chain_segment_lengths = None
             self.get_logger().warn(f"L20 extended thumb target overlay unavailable: {exc}")
         self._latest_keypoints: Optional[np.ndarray] = None
+        self._latest_frame_keypoints: Optional[np.ndarray] = None
         self._latest_four_finger_command: Optional[np.ndarray] = None
         self._latest_native_manus_keypoints: Optional[np.ndarray] = None
         # Keep the optimizer's temporal prior aligned with the final hybrid
@@ -215,6 +228,8 @@ class ManusL20MujocoSim(Node):
         self._overlay_scaled_keypoints: Optional[np.ndarray] = None
         self._overlay_scaled_thumb_keypoints: Optional[np.ndarray] = None
         self._overlay_robot_keypoints: Optional[np.ndarray] = None
+        self._overlay_native_target_keypoints: Optional[np.ndarray] = None
+        self._overlay_native_robot_keypoints: Optional[np.ndarray] = None
         self._last_error_log_time = 0.0
 
         qos = get_default_qos()
@@ -238,6 +253,7 @@ class ManusL20MujocoSim(Node):
             f"filter_alpha={filter_alpha:.2f}, "
             f"four_finger_ergonomics={'enabled' if self._four_finger else 'disabled'}, "
             f"ergonomics_fingers={self._ergonomics_fingers if self._four_finger else 'disabled'}, "
+            f"wuji_keypoint_layout={self._retargeter.optimizer.keypoint_layout}, "
             f"thumb_sim_mode={self._thumb_sim_mode}"
         )
 
@@ -245,14 +261,21 @@ class ManusL20MujocoSim(Node):
         if str(msg.side).lower() != self._side:
             return
         try:
+            raw_nodes = list(msg.raw_nodes)
             keypoints = manus_raw_nodes_to_mediapipe(
-                msg.raw_nodes,
+                raw_nodes,
                 transform=self._manus_transform,
                 distal_mode=self._distal_mode,
                 layout=self._manus_layout,
             )
-            native_raw_keypoints = manus_raw_nodes_to_native_manus(msg.raw_nodes)
-            native_keypoints = native_raw_keypoints - native_raw_keypoints[0:1]
+            frame_keypoints = manus_raw_nodes_to_palm_frame_reference(
+                raw_nodes,
+                transform=self._manus_transform,
+            )
+            # Match the 21-point conversion exactly: the configured MANUS
+            # basis conversion happens before Wuji estimates the palm frame.
+            native_keypoints = manus_raw_nodes_to_native_manus(raw_nodes)
+            native_keypoints = native_keypoints - native_keypoints[0:1]
             native_transform = TRANSFORMS.get(self._manus_transform)
             if native_transform is None:
                 raise ValueError(f"unknown MANUS coordinate transform: {self._manus_transform!r}")
@@ -271,6 +294,7 @@ class ManusL20MujocoSim(Node):
         landmarks.data = keypoints.astype(np.float32).reshape(-1).tolist()
         self._landmarks_pub.publish(landmarks)
         self._latest_keypoints = keypoints
+        self._latest_frame_keypoints = frame_keypoints
         self._latest_native_manus_keypoints = native_keypoints
         self._latest_four_finger_command = four_finger_command
 
@@ -278,6 +302,8 @@ class ManusL20MujocoSim(Node):
         """Apply only the newest MANUS frame and keep the viewer responsive."""
         keypoints = self._latest_keypoints
         self._latest_keypoints = None
+        frame_keypoints = self._latest_frame_keypoints
+        self._latest_frame_keypoints = None
         native_keypoints = self._latest_native_manus_keypoints
         self._latest_native_manus_keypoints = None
         four_finger_command = self._latest_four_finger_command
@@ -285,14 +311,34 @@ class ManusL20MujocoSim(Node):
         if keypoints is None:
             return
         try:
-            overlay_keypoints = self._retargeter.transform_keypoints(keypoints)
+            overlay_keypoints = self._retargeter.transform_keypoints(
+                keypoints,
+                frame_keypoints=frame_keypoints,
+            )
             overlay_scaled_keypoints = self._geometry.full_hand_target_keypoints(overlay_keypoints)
+            native_target_keypoints = None
+            transformed_native_keypoints = None
+            if self._manus_layout == "l20_native_25":
+                transformed_native_keypoints = self._retargeter.transform_native_keypoints(
+                    native_keypoints,
+                    frame_keypoints=frame_keypoints,
+                )
+                native_target_keypoints = self._geometry.native_25_target_keypoints(
+                    transformed_native_keypoints
+                )
             # Drive the MuJoCo L20 with the same L20-length target skeleton
             # that is drawn as the cyan overlay.
-            qpos = self._retargeter.optimizer.solve(
-                overlay_scaled_keypoints,
-                last_qpos=self._last_fused_qpos,
-            )
+            if native_target_keypoints is None:
+                qpos = self._retargeter.optimizer.solve(
+                    overlay_scaled_keypoints,
+                    last_qpos=self._last_fused_qpos,
+                )
+            else:
+                qpos = self._retargeter.optimizer.solve_native25(
+                    overlay_scaled_keypoints,
+                    native_target_keypoints,
+                    last_qpos=self._last_fused_qpos,
+                )
             qpos = self._retargeter.lp_filter.next(qpos)
 
             command = None
@@ -340,14 +386,31 @@ class ManusL20MujocoSim(Node):
             # been applied, so every cyan point coincides with the L20 model.
             overlay_scaled_thumb_keypoints = self._l20_thumb_fk_keypoints(simulated_qpos)
             self._overlay_keypoints = overlay_keypoints
-            native_long_overlay = scale_native_manus_long_fingers(
-                native_keypoints,
-                self._native_long_finger_chain_lengths,
-            )
-            native_long_overlay[1:5] = np.nan
+            if self._manus_layout == "l20_native_25":
+                self._overlay_native_manus_keypoints = transformed_native_keypoints
+                self._overlay_native_target_keypoints = native_target_keypoints
+                native_link_naming = dict(
+                    self._retargeter.config["optimizer"]["link_naming"]
+                )
+                native_link_naming["flex_link_naming"] = self._retargeter.config[
+                    "optimizer"
+                ].get("flex_link_naming", {})
+                self._overlay_native_robot_keypoints = native_l20_keypoints_from_fk(
+                    self._retargeter.optimizer.robot,
+                    native_link_naming,
+                    comparison_qpos,
+                )
+            else:
+                native_long_overlay = scale_native_manus_long_fingers(
+                    native_keypoints,
+                    self._native_long_finger_chain_lengths,
+                )
+                native_long_overlay[1:5] = np.nan
+                self._overlay_native_manus_keypoints = native_long_overlay
+                self._overlay_native_target_keypoints = None
+                self._overlay_native_robot_keypoints = None
             scaled_thumb_overlay = overlay_scaled_keypoints.copy()
             scaled_thumb_overlay[5:] = np.nan
-            self._overlay_native_manus_keypoints = native_long_overlay
             self._overlay_scaled_keypoints = scaled_thumb_overlay
             self._overlay_scaled_thumb_keypoints = overlay_scaled_thumb_keypoints
             self._overlay_robot_keypoints = self._robot_keypoints_from_fk(comparison_qpos)
@@ -409,10 +472,14 @@ class ManusL20MujocoSim(Node):
             self._skeleton_drawer.draw(
                 scene,
                 native_manus_kp=self._overlay_native_manus_keypoints,
-                mediapipe_kp=self._overlay_keypoints,
+                mediapipe_kp=(
+                    None if self._manus_layout == "l20_native_25" else self._overlay_keypoints
+                ),
                 scaled_kp=self._overlay_scaled_keypoints,
                 scaled_thumb_kp=self._overlay_scaled_thumb_keypoints,
                 robot_keypoints=self._overlay_robot_keypoints,
+                native_target_kp=self._overlay_native_target_keypoints,
+                robot_native_kp=self._overlay_native_robot_keypoints,
             )
 
     def _full_hand_target_keypoints(
@@ -727,8 +794,8 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--distal-mode", default="dip", choices=("dip", "ip"))
     parser.add_argument(
         "--manus-layout",
-        default="l20_cmc_mcp",
-        choices=("landmark", "metaglove_pro", "l20_root_mcp", "l20_cmc_mcp"),
+        default="l20_root_mcp",
+        choices=("landmark", "metaglove_pro", "l20_root_mcp", "l20_cmc_mcp", "l20_native_25"),
     )
     parser.add_argument(
         "--filter-alpha",

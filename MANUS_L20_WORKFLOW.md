@@ -46,7 +46,10 @@ The Ergonomics calibration tables remain available under
 launch keeps all five fingers from Wuji IK. The Qt calibration tool is a
 separately licensed local dependency. If it is not copied into
 `Manus_L20_retarget-pick/`, set `MANUS_L20_CALIBRATION_UI_ROOT` to its existing
-licensed location before running `tools/run_calibration_ui.sh`.
+licensed location before running `tools/run_calibration_ui.sh`. The launcher
+uses the package SDK when available and otherwise falls back to the MANUS SDK
+already installed for `manus_ros2` in this workspace. A Git LFS pointer is not
+a usable SDK library.
 
 ## MANUS Qt Calibration
 
@@ -58,6 +61,14 @@ cd '/home/huangzizhe/work/wuji-l20-retarget'
 source tools/setup_xr_env.sh
 
 ./tools/run_calibration_ui.sh
+```
+
+No `MANUS_SDK_LIBRARY` setting is needed for the checked-out workspace. Only
+set it to override the automatic SDK selection:
+
+```bash
+MANUS_SDK_LIBRARY=/absolute/path/to/libManusSDK_Integrated.so \
+  ./tools/run_calibration_ui.sh
 ```
 
 In the Qt window, select the left glove, start calibration, complete each
@@ -87,6 +98,17 @@ source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
   thumb_sim_mode:=compare
+```
+
+To compare MANUS MCP/PIP/IP/DIP/TIP directly against L20
+metacarpals/proximal/middle/distal/tip, start the independent native-25
+layout. It keeps the calibrated thumb solver unchanged and sends all four
+long fingers through five-point L20 IK:
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  manus_layout:=l20_native_25 \
+  ergonomics_fingers:=none
 ```
 
 In `compare` mode, the white MuJoCo hand is the continuous all-finger Wuji IK

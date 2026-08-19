@@ -22,6 +22,8 @@ def parse_ergonomics_fingers(value: str | Sequence[str]) -> tuple[str, ...]:
     An empty value is valid and disables the overlay, leaving Wuji IK bytes
     untouched for every long finger.
     """
+    if isinstance(value, str) and value.strip().lower() in ("", "none", "off", "disabled"):
+        return ()
     entries = value.split(",") if isinstance(value, str) else value
     fingers = tuple(str(item).strip().lower() for item in entries if str(item).strip())
     invalid = [finger for finger in fingers if finger not in LONG_FINGER_NAMES]

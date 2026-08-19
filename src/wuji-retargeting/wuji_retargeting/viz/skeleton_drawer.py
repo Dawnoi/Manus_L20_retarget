@@ -317,6 +317,8 @@ class SkeletonDrawer:
         scaled_thumb_kp: np.ndarray = None,
         pinch_alphas: np.ndarray = None,
         robot_keypoints: np.ndarray = None,
+        native_target_kp: np.ndarray = None,
+        robot_native_kp: np.ndarray = None,
     ):
         """Draw all enabled skeleton layers.
 
@@ -330,6 +332,8 @@ class SkeletonDrawer:
             scaled_kp: (21, 3) scaled keypoints in wrist frame
             scaled_thumb_kp: optional extended thumb chain in wrist frame
             pinch_alphas: (5,) alpha values per finger
+            native_target_kp: optional fixed-length L20 native (25, 3) target
+            robot_native_kp: optional L20 FK native (25, 3) world positions
         """
         scene.ngeom = 0
         wrist_pos, wrist_rot = self.get_wrist_transform()
@@ -359,8 +363,21 @@ class SkeletonDrawer:
                 self._draw_lines(scene, world_kp, cfg["line_color"], cfg["line_width"])
             self._draw_points(scene, world_kp, cfg["color"], cfg["point_size"])
 
-        # Layer 3: Scaled target (cyan)
-        if scaled_kp is not None and self.layer_configs["scaled_target"]["enabled"]:
+        # Layer 3: Scaled target (cyan). Native-25 mode uses the same layer
+        # style but preserves the five-point long-finger topology.
+        if native_target_kp is not None and self.layer_configs["scaled_target"]["enabled"]:
+            cfg = self.layer_configs["scaled_target"]
+            target = np.asarray(native_target_kp, dtype=np.float64)
+            if target.shape != (25, 3):
+                raise ValueError(f"native_target_kp must have shape (25, 3), got {target.shape}")
+            world_kp = (target @ wrist_rot.T) + wrist_pos
+            if self.draw_skeleton_lines:
+                self._draw_lines(
+                    scene, world_kp, cfg["line_color"], cfg["line_width"],
+                    NATIVE_MANUS_CONNECTIONS,
+                )
+            self._draw_points(scene, world_kp, cfg["color"], cfg["point_size"])
+        elif scaled_kp is not None and self.layer_configs["scaled_target"]["enabled"]:
             world_kp = (scaled_kp @ wrist_rot.T) + wrist_pos
             cfg = self.layer_configs["scaled_target"]
             if scaled_thumb_kp is not None:
@@ -399,14 +416,21 @@ class SkeletonDrawer:
 
         # Layer 4: Robot FK (white)
         if self.layer_configs["robot_fk"]["enabled"]:
+            native_robot = robot_native_kp is not None
             robot_kp = (
                 self.get_robot_keypoints()
-                if robot_keypoints is None
-                else np.asarray(robot_keypoints, dtype=np.float64)
+                if robot_keypoints is None and not native_robot
+                else np.asarray(robot_native_kp if native_robot else robot_keypoints, dtype=np.float64)
             )
             cfg = self.layer_configs["robot_fk"]
             if self.draw_skeleton_lines:
-                self._draw_lines(scene, robot_kp, cfg["line_color"], cfg["line_width"])
+                self._draw_lines(
+                    scene,
+                    robot_kp,
+                    cfg["line_color"],
+                    cfg["line_width"],
+                    NATIVE_MANUS_CONNECTIONS if native_robot else SKELETON_CONNECTIONS,
+                )
             self._draw_points(scene, robot_kp, cfg["color"], cfg["point_size"])
 
         # Pinch indicators

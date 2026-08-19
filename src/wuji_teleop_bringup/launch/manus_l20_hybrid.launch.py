@@ -35,7 +35,11 @@ def generate_launch_description() -> LaunchDescription:
     return LaunchDescription([
         DeclareLaunchArgument("start_manus_publisher", default_value="true"),
         DeclareLaunchArgument("control_rate", default_value="60.0"),
-        DeclareLaunchArgument("manus_layout", default_value="l20_cmc_mcp"),
+        DeclareLaunchArgument(
+            "manus_layout",
+            default_value="l20_root_mcp",
+            choices=("landmark", "metaglove_pro", "l20_root_mcp", "l20_cmc_mcp", "l20_native_25"),
+        ),
         DeclareLaunchArgument("root_gamma", default_value="1.0"),
         DeclareLaunchArgument("tip_gamma", default_value="1.0"),
         DeclareLaunchArgument("ergonomics_fingers", default_value=""),

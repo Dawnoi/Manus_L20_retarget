@@ -58,8 +58,23 @@ def estimate_frame_from_hand_points(keypoint_3d_array: np.ndarray) -> np.ndarray
     Returns:
         frame: the coordinate frame of wrist in MANO convention
     """
-    assert keypoint_3d_array.shape == (21, 3)
-    points = keypoint_3d_array[[0, 5, 9], :]
+    values = np.asarray(keypoint_3d_array, dtype=np.float64)
+    if values.shape == (21, 3):
+        # Standard MediaPipe input: wrist, index MCP, middle MCP.
+        points = values[[0, 5, 9], :]
+    elif values.shape == (25, 3):
+        # Native MANUS/L20 input preserves the same joints at 0/5/10.
+        points = values[[0, 5, 10], :]
+    elif values.shape == (3, 3):
+        # Explicit palm-frame references: wrist, index MCP, middle MCP.
+        # This form is used by the MANUS adapter when the four-finger IK
+        # layout repurposes slots 5/9 for PIP/IP.
+        points = values
+    else:
+        raise ValueError(
+            "hand frame estimation expects (21, 3) landmarks or explicit "
+            f"(3, 3) palm references, got {values.shape}"
+        )
 
     x_vector = points[0] - points[2]
 
@@ -79,12 +94,18 @@ def estimate_frame_from_hand_points(keypoint_3d_array: np.ndarray) -> np.ndarray
     return frame
 
 
-def apply_mediapipe_transformations(keypoint_3d_array: np.ndarray, hand_type: str = "right") -> np.ndarray:
+def apply_mediapipe_transformations(
+    keypoint_3d_array: np.ndarray,
+    hand_type: str = "right",
+    frame_keypoints: np.ndarray | None = None,
+) -> np.ndarray:
     """
     Apply the same coordinate transformations as MediaPipe data processing.
     
     Args:
-        keypoint_3d_array: numpy array of shape (21, 3) - hand landmarks
+        keypoint_3d_array: numpy array of shape (21, 3) or the native
+            MANUS/L20 shape (25, 3). Both layouts put wrist, index MCP, and
+            middle MCP at indices 0, 5, and 10 respectively.
         hand_type: "right" or "left" - determines coordinate system
         
     Returns:
@@ -92,9 +113,29 @@ def apply_mediapipe_transformations(keypoint_3d_array: np.ndarray, hand_type: st
     """
     hand_type = hand_type.lower()
     
+    keypoint_3d_array = np.asarray(keypoint_3d_array, dtype=np.float64)
+    if keypoint_3d_array.shape not in ((21, 3), (25, 3)):
+        raise ValueError(
+            "expected keypoint_3d_array with shape (21, 3) or (25, 3), "
+            f"got {keypoint_3d_array.shape}"
+        )
     keypoint_3d_array = keypoint_3d_array - keypoint_3d_array[0:1, :]
 
-    mediapipe_wrist_rot = estimate_frame_from_hand_points(keypoint_3d_array)
+    if frame_keypoints is None:
+        frame_values = keypoint_3d_array
+    else:
+        frame_values = np.asarray(frame_keypoints, dtype=np.float64)
+        if frame_values.shape != (3, 3):
+            raise ValueError(
+                f"frame_keypoints must have shape (3, 3), got {frame_values.shape}"
+            )
+        # Frame references are expressed in the same raw MANUS frame as the
+        # input landmarks. Translate them to the input wrist before estimating
+        # orientation; this keeps the result invariant to the selected IK
+        # landmark layout.
+        frame_values = frame_values - keypoint_3d_array[0:1, :]
+
+    mediapipe_wrist_rot = estimate_frame_from_hand_points(frame_values)
     
     operator2mano = OPERATOR2MANO_RIGHT if hand_type == "right" else OPERATOR2MANO_LEFT
     joint_pos = keypoint_3d_array @ mediapipe_wrist_rot @ operator2mano

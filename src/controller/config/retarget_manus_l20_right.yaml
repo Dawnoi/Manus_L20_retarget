@@ -25,9 +25,9 @@ optimizer:
     dip: [thumb_distal, index_distal, middle_distal, ring_distal, pinky_distal]
 
 retarget:
-  # L20 engineering chain: MANUS PIP/IP/DIP/TIP maps to
-  # L20 CMC/metacarpals, MCP/proximal, PIP/middle, and TIP.
-  keypoint_layout: l20_cmc_mcp
+  # L20 engineering chain: virtual root, MANUS MCP as CMC reference,
+  # MANUS PIP as MCP direction target, then MANUS TIP.
+  keypoint_layout: l20_root_mcp
   huber_delta: 2.0
   huber_delta_dir: 0.5
   norm_delta: 0.04
@@ -38,9 +38,16 @@ retarget:
   # MCP roll and pitch a direct orientation target; L20 limits remain active.
   # The thumb is intentionally excluded from this long-finger term.
   w_long_finger_root_direction: 0.2
+  # Used only by manus_layout:=l20_native_25. The first target point is the
+  # fixed L20 metacarpals anchor; the remaining four are direct Cartesian
+  # constraints for proximal/middle/distal(mimic)/tip.
+  native_25_position_weights: [0.25, 1.0, 1.0, 1.0, 1.0]
   # Trial mode: all five fingers are solved by Wuji. Ergonomics overlay is
   # disabled by the default empty ergonomics_fingers launch argument.
   wuji_ik_fingers: [thumb, index, middle, ring, pinky]
+  # Solve the calibrated thumb in its own IK problem so four-finger target
+  # changes cannot move the thumb to another local optimum.
+  split_thumb_optimizer: true
   # Keep the calibrated thumb on its stable full-hand IK branch. Set true only
   # when intentionally testing Wuji's adaptive thumb pinch branch.
   pinch_thumb_enabled: false

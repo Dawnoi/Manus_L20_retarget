@@ -57,6 +57,8 @@ def test_overlay_can_explicitly_cover_all_four_long_fingers():
 def test_parse_ergonomics_fingers_rejects_invalid_or_duplicate_names():
     assert parse_ergonomics_fingers("ring,pinky") == ("ring", "pinky")
     assert parse_ergonomics_fingers("") == ()
+    assert parse_ergonomics_fingers("none") == ()
+    assert parse_ergonomics_fingers("disabled") == ()
     for value in ("thumb", "ring,ring"):
         try:
             parse_ergonomics_fingers(value)

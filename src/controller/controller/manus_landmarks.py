@@ -103,15 +103,24 @@ def manus_raw_nodes_to_mediapipe(
     MANUS's ``MCP, PIP, DIP, TIP`` nodes into those slots. ``l20_root_mcp``
     instead emits ``root, MCP, PIP, TIP`` for long fingers, where ``root`` is
     a virtual point between the wrist and the real MANUS MCP. ``l20_cmc_mcp``
-    emits ``PIP, IP, DIP, TIP`` for long fingers, leaving MANUS MCP only in
-    the native display skeleton. Incomplete,
+    emits ``PIP, IP, DIP, TIP`` for long fingers, so the L20 CMC-to-MCP
+    direction follows the MANUS PIP-to-IP segment. ``l20_native_25`` keeps
+    this companion 21-point array conventional and supplies the complete
+    five-point long-finger contract separately through
+    ``manus_raw_nodes_to_native_manus``. Incomplete,
     duplicate, non-finite, or degenerate skeletons raise ``ValueError``;
     callers must drop that frame rather than sending invented zero points to
     the optimizer.
     """
     if distal_mode not in ("dip", "ip"):
         raise ValueError(f"unknown MANUS distal_mode: {distal_mode!r}")
-    if layout not in ("landmark", "metaglove_pro", "l20_root_mcp", "l20_cmc_mcp"):
+    if layout not in (
+        "landmark",
+        "metaglove_pro",
+        "l20_root_mcp",
+        "l20_cmc_mcp",
+        "l20_native_25",
+    ):
         raise ValueError(f"unknown MANUS layout: {layout!r}")
     matrix = TRANSFORMS.get(transform)
     if matrix is None:
@@ -143,14 +152,17 @@ def manus_raw_nodes_to_mediapipe(
             # nodes so their vector directly drives the L20 MCP axes.
             required = ("MCP", "PIP", "TIP")
         elif layout == "l20_cmc_mcp" and chain != "Thumb":
-            # Use MANUS's PIP/IP/DIP/TIP chain for the L20 long fingers.
-            # The first vector (PIP->IP) drives the L20 metacarpals->proximal
-            # direction, i.e. both MCP roll and MCP pitch. MANUS MCP is kept
-            # only in the native 25-point display skeleton.
+            # Map MANUS PIP/IP/DIP/TIP to the L20 CMC/MCP/PIP/TIP slots.
+            # The native MANUS MCP remains available to the 25-point display
+            # and palm-frame reference, but is intentionally not an IK input.
             required = ("PIP", "IP", "DIP", "TIP")
         elif layout == "metaglove_pro":
             required = METAGLOVE_PRO_JOINTS[chain]
         else:
+            # l20_native_25 supplies all five long-finger landmarks through
+            # manus_raw_nodes_to_native_manus().  This 21-point companion is
+            # intentionally conventional because it is only consumed by the
+            # unchanged thumb optimizer.
             distal_joint = "DIP" if distal_mode == "dip" else "IP"
             required = ("MCP", "PIP", distal_joint, "TIP")
         missing = [joint for joint in required if joint not in chain_nodes]
@@ -176,17 +188,31 @@ def manus_raw_nodes_to_mediapipe(
                 chain_nodes["PIP"],
                 chain_nodes["TIP"],
             ]
-        elif layout == "l20_cmc_mcp" and chain != "Thumb":
-            landmarks[list(slots)] = [chain_nodes[joint] for joint in required]
         else:
             landmarks[list(slots)] = [chain_nodes[joint] for joint in required]
 
-    # A MANUS Hand/root node is preferred.  Some firmware profiles do not send
-    # it, where the MCP centroid is a deterministic wrist approximation.
-    landmarks[0] = hand_root if hand_root is not None else np.mean(
-        landmarks[[5, 9, 13, 17]], axis=0
-    )
-    validate_mediapipe_landmarks(landmarks)
+    # A MANUS Hand/root node is preferred. Some firmware profiles do not send
+    # it, where the *native MCP* centroid is a deterministic wrist
+    # approximation. Do not use the layout slots here: in l20_cmc_mcp those
+    # slots are PIP/IP and move with finger flexion.
+    if hand_root is None:
+        mcp_points = [chains[name].get("MCP") for name in FINGER_CHAINS[1:]]
+        if any(point is None for point in mcp_points):
+            raise ValueError(
+                "MANUS Hand root is missing and native long-finger MCP nodes "
+                "are unavailable for wrist fallback"
+            )
+        hand_root = np.mean(np.asarray(mcp_points, dtype=np.float64), axis=0)
+    landmarks[0] = hand_root
+    palm_points = None
+    if layout == "l20_cmc_mcp":
+        # The first long-finger slots are PIP in this layout and can converge
+        # during a fist. Validate palm separation using native MCPs instead.
+        palm_points = np.asarray(
+            [chains["Index"]["MCP"], chains["Pinky"]["MCP"]],
+            dtype=np.float64,
+        )
+    validate_mediapipe_landmarks(landmarks, palm_points=palm_points)
     return landmarks @ matrix.T
 
 
@@ -229,7 +255,33 @@ def manus_raw_nodes_to_native_manus(raw_nodes: Iterable[object]) -> np.ndarray:
     return landmarks
 
 
-def validate_mediapipe_landmarks(landmarks: np.ndarray) -> None:
+def manus_raw_nodes_to_palm_frame_reference(
+    raw_nodes: Iterable[object],
+    *,
+    transform: str = "manus_legacy_wuji",
+) -> np.ndarray:
+    """Return stable MANUS palm-frame references in the Wuji input frame.
+
+    The returned points are ``[wrist, index MCP, middle MCP]``.  They are kept
+    separate from the 21-point IK layout because ``l20_cmc_mcp`` deliberately
+    puts PIP/IP into the index/middle slots consumed by Wuji.  Using those
+    replacement points to estimate the palm frame would rotate every target,
+    including the thumb, as the fingers bend.
+    """
+    matrix = TRANSFORMS.get(transform)
+    if matrix is None:
+        raise ValueError(f"unknown MANUS coordinate transform: {transform!r}")
+    native = manus_raw_nodes_to_native_manus(raw_nodes)
+    references = native[[0, 5, 10]].copy()
+    references -= references[0:1]
+    return references @ matrix.T
+
+
+def validate_mediapipe_landmarks(
+    landmarks: np.ndarray,
+    *,
+    palm_points: np.ndarray | None = None,
+) -> None:
     """Raise ``ValueError`` unless landmarks are usable by the retargeter."""
     values = np.asarray(landmarks, dtype=np.float64)
     if values.shape != (21, 3):
@@ -245,7 +297,13 @@ def validate_mediapipe_landmarks(landmarks: np.ndarray) -> None:
         if np.any(segment_lengths <= 1e-7):
             raise ValueError(f"MANUS {chain} landmarks are degenerate")
 
-    palm_width = np.linalg.norm(values[17] - values[5])
+    if palm_points is None:
+        palm_width = np.linalg.norm(values[17] - values[5])
+    else:
+        references = np.asarray(palm_points, dtype=np.float64)
+        if references.shape != (2, 3) or not np.isfinite(references).all():
+            raise ValueError("MANUS palm reference points are invalid")
+        palm_width = np.linalg.norm(references[1] - references[0])
     if palm_width <= 1e-7:
         raise ValueError("MANUS palm landmarks are degenerate")
 

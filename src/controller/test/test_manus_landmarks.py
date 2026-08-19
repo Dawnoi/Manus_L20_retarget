@@ -7,6 +7,7 @@ from controller.manus_landmarks import (
     WUJI_21_JOINTS,
     manus_raw_nodes_to_mediapipe,
     manus_raw_nodes_to_native_manus,
+    manus_raw_nodes_to_palm_frame_reference,
 )
 
 
@@ -81,10 +82,26 @@ def test_l20_cmc_mcp_uses_manus_pip_ip_dip_tip_for_long_fingers():
     landmarks = manus_raw_nodes_to_mediapipe(
         _complete_nodes(), transform="identity", layout="l20_cmc_mcp"
     )
-    # The four long-finger slots are now PIP, IP, DIP, TIP. MANUS MCP is not
-    # part of the 21-point IK input in this layout.
+    # Long-finger slots map to L20 CMC/MCP/PIP/TIP. The native MANUS MCP is
+    # intentionally absent from this 21-point IK input.
     np.testing.assert_allclose(landmarks[5], [0.02, 0.02, 0.0])
     np.testing.assert_allclose(landmarks[6], [0.02, 0.04, 0.0])
+    np.testing.assert_allclose(landmarks[7], [0.02, 0.05, 0.0])
+    np.testing.assert_allclose(landmarks[8], [0.02, 0.07, 0.0])
+    # Thumb slots remain unchanged.
+    np.testing.assert_allclose(landmarks[1], [0.0, 0.0, 0.0])
+    np.testing.assert_allclose(landmarks[2], [0.0, 0.02, 0.0])
+
+
+def test_l20_native_25_keeps_standard_21_companion_for_thumb_pipeline():
+    landmarks = manus_raw_nodes_to_mediapipe(
+        _complete_nodes(), transform="identity", layout="l20_native_25"
+    )
+    # Native five-point long-finger data is supplied through the separate
+    # 25-point contract. The accompanying 21-point array remains conventional
+    # so it cannot alter the calibrated thumb optimizer semantics.
+    np.testing.assert_allclose(landmarks[5], [0.02, 0.00, 0.0])
+    np.testing.assert_allclose(landmarks[6], [0.02, 0.02, 0.0])
     np.testing.assert_allclose(landmarks[7], [0.02, 0.05, 0.0])
     np.testing.assert_allclose(landmarks[8], [0.02, 0.07, 0.0])
 
@@ -95,6 +112,16 @@ def test_native_manus_view_preserves_both_ip_and_dip():
     # Thumb has no IP and occupies 1..4; index occupies 5..9.
     np.testing.assert_allclose(landmarks[7], [0.02, 0.04, 0.0])
     np.testing.assert_allclose(landmarks[8], [0.02, 0.05, 0.0])
+
+
+def test_palm_frame_reference_uses_native_mcp_not_layout_slots():
+    references = manus_raw_nodes_to_palm_frame_reference(
+        _complete_nodes(), transform="identity"
+    )
+    assert references.shape == (3, 3)
+    np.testing.assert_allclose(references[0], [0.0, 0.0, 0.0])
+    np.testing.assert_allclose(references[1], [0.02, 0.0, 0.0])
+    np.testing.assert_allclose(references[2], [0.04, 0.0, 0.0])
 
 
 def test_missing_joint_is_rejected_instead_of_zero_filling():
@@ -109,4 +136,15 @@ def test_missing_hand_root_uses_mcp_centroid():
     landmarks = manus_raw_nodes_to_mediapipe(
         _complete_nodes(with_hand_root=False), transform="identity"
     )
+    np.testing.assert_allclose(landmarks[0], [0.05, 0.0, 0.0])
+
+
+def test_l20_cmc_mcp_missing_hand_root_still_uses_native_mcp_centroid():
+    landmarks = manus_raw_nodes_to_mediapipe(
+        _complete_nodes(with_hand_root=False),
+        transform="identity",
+        layout="l20_cmc_mcp",
+    )
+    # The layout's first long-finger slots are PIP, but wrist fallback remains
+    # anchored to native MCPs and therefore does not move when fingers bend.
     np.testing.assert_allclose(landmarks[0], [0.05, 0.0, 0.0])

@@ -28,10 +28,6 @@ if [[ -f "$workspace_root/install/setup.bash" &&
       -f "$workspace_root/install/wuji_retargeting/share/wuji_retargeting/package.sh" ]]; then
   source "$workspace_root/install/setup.bash"
 fi
-# Keep the ROS/workspace Python path for colcon. The runtime path below adds
-# xr packages, but colcon's ament templates must run with the ROS interpreter
-# and its own ament_package modules visible.
-ros_build_pythonpath="${PYTHONPATH:-}"
 
 export XR_CONDA_PREFIX="$xr_prefix"
 export CONDA_RETARGET_SITE="$xr_prefix/lib/python3.10/site-packages"
@@ -69,6 +65,6 @@ echo "L20_LEFT_URDF=$L20_LEFT_URDF"
 # and Python commands keep the normal runtime environment.
 if [[ -x /usr/bin/colcon ]]; then
   colcon() {
-    env PYTHONPATH="$ros_build_pythonpath" /usr/bin/colcon "$@"
+    env -u PYTHONPATH /usr/bin/colcon "$@"
   }
 fi
