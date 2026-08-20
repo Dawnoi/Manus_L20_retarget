@@ -14,16 +14,17 @@ use `wujihand_output` and does not run another IK implementation.
 
 ## Preconditions
 
-Use the official L20 URDF that matches the physical left/right hand.  The URDF
-must contain its `mimic` declarations.  Pinocchio parses them with
+The workspace includes local L20 URDFs for both hands. The URDF must contain
+its `mimic` declarations. Pinocchio parses them with
 `use_mimic_joints: true`, so L20's five distal joints share their physical
 source qpos slots rather than being optimized independently.
 
-Set the URDF paths in the shell that starts ROS:
+The dual-hand launch uses these local files automatically. Override the paths
+only when testing another vendor export:
 
 ```bash
-export L20_LEFT_URDF=/absolute/path/linkerhand_L20v10.1_left_wuji_compatible.urdf
-export L20_RIGHT_URDF=/absolute/path/linkerhand_L20v10.1_right.urdf
+export L20_LEFT_URDF=/absolute/path/to/other-left.urdf
+export L20_RIGHT_URDF=/absolute/path/to/other-right.urdf
 ```
 
 ### Host Build And Runtime Environment

@@ -1,7 +1,7 @@
 # MANUS -> Wuji AdaptiveOptimizerAnalytical -> LinkerHand L20 (right).
 #
-# Set L20_RIGHT_URDF to the official vendor URDF before launch, e.g.
-# export L20_RIGHT_URDF=/absolute/path/linkerhand_L20v10.1_right.urdf
+# The default manus_l20_wuji launch uses the local right-hand URDF under
+# src/l20_description/urdf/. Set L20_RIGHT_URDF only to override that path.
 # The right model names the thumb proximal link differently from the other
 # fingers, hence the explicit five-element link lists below.
 optimizer:

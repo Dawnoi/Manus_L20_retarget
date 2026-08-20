@@ -30,6 +30,9 @@ def generate_launch_description() -> LaunchDescription:
     local_left_urdf = PathJoinSubstitution(
         [l20_description_share, "urdf", "linkerhand_L20v10.1_left_wuji_compatible.urdf"]
     )
+    local_right_urdf = PathJoinSubstitution(
+        [l20_description_share, "urdf", "linkerhand_L20v10.1_right.urdf"]
+    )
     local_sdk_root = PathJoinSubstitution([project_root, "vendor", "l20_sdk"])
 
     arguments = [
@@ -91,9 +94,7 @@ def generate_launch_description() -> LaunchDescription:
             "l20_right_urdf",
             default_value=EnvironmentVariable(
                 "L20_RIGHT_URDF",
-                # No right-hand L20 URDF is available in this local vendor
-                # snapshot. Pass l20_right_urdf explicitly when enabling it.
-                default_value="",
+                default_value=local_right_urdf,
             ),
         ),
         DeclareLaunchArgument("left_retarget_config", default_value=left_retarget_default),
