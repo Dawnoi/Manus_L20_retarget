@@ -2,6 +2,7 @@ import numpy as np
 
 from controller.l20_geometry import (
     L20RetargetGeometry,
+    _register_native_long_fingers_to_l20_palm,
     _native_l20_long_segment_geometry,
     native_l20_keypoints_from_fk,
     scale_native_manus_long_fingers,
@@ -160,6 +161,37 @@ def test_native_long_segment_geometry_reads_wrist_to_tip_chain():
     np.testing.assert_allclose(lengths[:, 0], np.sqrt(1.0 + np.arange(4, dtype=np.float64) ** 2))
     np.testing.assert_allclose(lengths[:, 1:], 1.0)
     np.testing.assert_allclose(directions[:, 1:, 2], 1.0)
+
+
+def test_native_palm_registration_restores_scale_and_keeps_thumb_untouched():
+    neutral = np.zeros((25, 3), dtype=np.float64)
+    roots = (5, 10, 15, 20)
+    root_positions = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0],
+                      [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0])
+    for root, position in zip(roots, root_positions):
+        neutral[root] = position
+        for offset in range(1, 5):
+            neutral[root + offset] = neutral[root] + [0.0, 0.0, float(offset)]
+
+    angle = np.deg2rad(30.0)
+    rotation = np.asarray([
+        [np.cos(angle), -np.sin(angle), 0.0],
+        [np.sin(angle), np.cos(angle), 0.0],
+        [0.0, 0.0, 1.0],
+    ])
+    source = neutral @ rotation.T / 2.5
+    source[1:5] = np.asarray([[3.0, 3.0, 3.0], [3.0, 3.1, 3.0],
+                               [3.0, 3.2, 3.0], [3.0, 3.3, 3.0]])
+
+    registered = _register_native_long_fingers_to_l20_palm(source, neutral)
+    np.testing.assert_allclose(registered[[0, *roots]], neutral[[0, *roots]], atol=1e-10)
+    for root in roots:
+        np.testing.assert_allclose(
+            registered[root + 1:root + 5] - registered[root],
+            neutral[root + 1:root + 5] - neutral[root],
+            atol=1e-10,
+        )
+    np.testing.assert_allclose(registered[1:5], source[1:5])
 
 
 def test_native_l20_fk_resolves_mimicked_distal_role():

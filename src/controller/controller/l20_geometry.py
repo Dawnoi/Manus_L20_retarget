@@ -18,6 +18,7 @@ NATIVE_MANUS_LONG_FINGER_SLOTS = (
 # for each long finger.  Thumb slots remain the four-point Wuji thumb chain;
 # there is no MANUS thumb IP landmark.
 NATIVE_L20_LONG_FINGER_SLOTS = NATIVE_MANUS_LONG_FINGER_SLOTS
+NATIVE_PALM_REFERENCE_SLOTS = (0, 5, 10, 15, 20)
 
 
 def scale_native_manus_long_fingers(
@@ -131,7 +132,15 @@ class L20RetargetGeometry:
         length comes from the L20 URDF.  This gives a one-to-one point
         topology without allowing MANUS bone lengths to change the L20 model.
 
-        The thumb continues to use the existing four-point Wuji geometry.
+        Before rebuilding the long fingers, the MANUS wrist and four long-
+        finger MCPs are fitted to the neutral L20 wrist/metacarpals using one
+        rigid similarity transform (translation, proper rotation, and one
+        uniform scale). This puts the complete long-finger coordinate space in
+        the L20 palm frame; independently normalizing each segment would only
+        fix bone lengths and would leave the palm scale/orientation mismatch.
+
+        The thumb continues to use the existing four-point Wuji geometry and
+        is intentionally excluded from this native long-finger registration.
         """
         source = np.asarray(keypoints, dtype=np.float64)
         if source.shape != (25, 3):
@@ -161,6 +170,10 @@ class L20RetargetGeometry:
             source[0:5], neutral[0:5], self.segment_lengths[0], self.segment_directions[0]
         )[1:5]
 
+        # Register all four long-finger chains in one palm-space transform.
+        # Do this after the thumb source has been copied so the thumb path is
+        # byte-for-byte unchanged by native-25 palm registration.
+        registered = _register_native_long_fingers_to_l20_palm(source, neutral)
         for finger_index, slots in enumerate(NATIVE_L20_LONG_FINGER_SLOTS):
             root = slots[0]
             target[root] = neutral[root]
@@ -169,7 +182,7 @@ class L20RetargetGeometry:
                 zip(slots[:-1], slots[1:]), start=1
             ):
                 direction = _direction_or_fallback(
-                    source[to_slot] - source[from_slot],
+                    registered[to_slot] - registered[from_slot],
                     fallback[finger_index, segment_index],
                 )
                 previous = previous + direction * lengths[finger_index, segment_index]
@@ -254,6 +267,58 @@ def _native_l20_long_segment_geometry(
             lengths[finger_index, segment_index] = length
             directions[finger_index, segment_index] = vector / length
     return lengths, directions
+
+
+def _register_native_long_fingers_to_l20_palm(
+    source: np.ndarray,
+    neutral: np.ndarray,
+) -> np.ndarray:
+    """Map a native MANUS palm into the neutral L20 palm coordinate space.
+
+    The five references are wrist plus the four long-finger MCPs. A single
+    Umeyama-style proper similarity fit is used for all four fingers, so their
+    relative spread, palm orientation, and scale stay coherent while the
+    downstream builder replaces only the individual L20 bone lengths. The
+    result keeps the source array's wrist/thumb untouched and transforms only
+    the four long-finger chains.
+    """
+    values = np.asarray(source, dtype=np.float64)
+    l20 = np.asarray(neutral, dtype=np.float64)
+    if values.shape != (25, 3) or l20.shape != (25, 3):
+        raise ValueError("native palm registration expects two arrays with shape (25, 3)")
+    if not np.isfinite(values).all() or not np.isfinite(l20).all():
+        raise ValueError("native palm registration received non-finite keypoints")
+
+    refs = np.asarray(NATIVE_PALM_REFERENCE_SLOTS, dtype=np.int64)
+    source_refs = values[refs]
+    target_refs = l20[refs]
+    source_center = np.mean(source_refs, axis=0)
+    target_center = np.mean(target_refs, axis=0)
+    source_centered = source_refs - source_center
+    target_centered = target_refs - target_center
+    source_energy = float(np.sum(source_centered ** 2))
+    if source_energy <= 1e-12:
+        # A collapsed palm cannot define a similarity frame. Returning a copy
+        # lets the normal per-segment fallback handle that invalid frame.
+        return values.copy()
+
+    covariance = source_centered.T @ target_centered
+    left, singular_values, right_transpose = np.linalg.svd(covariance)
+    rotation = left @ right_transpose
+    if np.linalg.det(rotation) < 0.0:
+        left[:, -1] *= -1.0
+        singular_values[-1] *= -1.0
+        rotation = left @ right_transpose
+    scale = float(np.sum(singular_values) / source_energy)
+    if not np.isfinite(scale) or scale <= 1e-12:
+        return values.copy()
+
+    registered = values.copy()
+    long_slots = np.asarray(NATIVE_MANUS_LONG_FINGER_SLOTS, dtype=np.int64).reshape(-1)
+    registered[long_slots] = (
+        (values[long_slots] - source_center) @ rotation * scale + target_center
+    )
+    return registered
 
 
 def native_l20_keypoints_from_fk(
