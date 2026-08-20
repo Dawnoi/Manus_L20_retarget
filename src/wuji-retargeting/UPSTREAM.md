@@ -28,9 +28,6 @@ full-hand path; no absolute path to the old checkout is needed at runtime.
 repository root are retained as reference snapshots. They are not imported
 by ROS launch files.
 
-The upstream `wuji-description` snapshot from official
-`wuji-technology/wuji-description` release `v2026.8.3`
-(`5e87c436c278d4fe54d46e2d86afec3dfdcb28e8`) is retained under
-`legacy/wuji_tools/wuji-description/` for reference. It is not installed or
-loaded by the MANUS-L20 package; all active FK/IK initialization requires the
-configured L20 URDF.
+The upstream `wuji-description` snapshot is not part of the runtime package.
+All active FK/IK initialization requires the configured L20 URDF; no Wuji hand
+model assets are loaded by the MANUS-L20 package.

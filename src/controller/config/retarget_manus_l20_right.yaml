@@ -44,6 +44,7 @@ retarget:
   native_25_position_weights: [0.0, 0.0, 0.0, 0.0, 0.0]
   # MCP->PIP, PIP->IP, IP->DIP (mimic), and DIP->TIP direction weights.
   native_25_direction_weights: [8.0, 4.0, 2.0, 4.0]
+  full_hand_origin: mcp
   # All five fingers are solved by Wuji IK.
   wuji_ik_fingers: [thumb, index, middle, ring, pinky]
   # Solve the calibrated thumb in its own IK problem so four-finger target
@@ -67,7 +68,38 @@ retarget:
   pinch_thresholds:
     index:  {d1: 2.0, d2: 4.0}
     middle: {d1: 2.0, d2: 4.0}
-    ring:   {d1: 2.0, d2: 4.0}
-    pinky:  {d1: 2.0, d2: 4.0}
-  # Tune after bag replay; leave the MANUS semantic mapping unchanged.
-  mediapipe_rotation: {x: 0.0, y: 0.0, z: 0.0}
+    ring:   {d1: 0.0, d2: 4.0}
+    pinky:  {d1: 0.0, d2: 4.0}
+  # One uniform MANUS-to-L20 scale about the wrist. It preserves every
+  # MANUS bone-length ratio and affects all non-wrist landmarks equally.
+  mediapipe_scale: 1.0
+  # Scale only the long-finger MCP spread in the Wuji palm frame. Each long
+  # finger is translated as a rigid chain, so MCP/PIP/IP/TIP lengths stay fixed.
+  palm_width_scale: 1.0
+  # Fine tune adjacent long-finger MCP gaps after palm_width_scale.
+  # Values map to index-middle, middle-ring, ring-pinky; each whole finger
+  # chain is translated, so internal finger lengths stay fixed.
+  palm_gap_scale:
+    index_middle: 0.2
+    middle_ring: 0.2
+    ring_pinky: 0.25
+  # Additional in-plane rotation of the cyan Wuji target, in degrees.
+  palm_rotation_ccw_deg: 5.0
+  # Per-finger in-plane rotation around each MCP/CMC root, degrees.
+  # Order: thumb, index, middle, ring, pinky. Positive is counter-clockwise.
+  finger_rotation_deg:
+    thumb: 0.0
+    index: 0.0
+    middle: 0.0
+    ring: 0.0
+    pinky: 0.0
+  # Per-long-finger 3D rotation around each MCP root, degrees. Use y to tune
+  # each cyan finger's up/down pitch independently after the global rotation.
+  long_finger_rotation_deg:
+    index:  {x: 0.0, y: 0.0, z: 10.0}
+    middle: {x: 0.0, y: 0.0, z: 30.0}
+    ring:  {x: 0.0, y: 0.0, z: 30.0}
+    pinky: {x: 0.0, y: 0.0, z: 30.0}
+  # Global MANUS-to-L20 palm-frame alignment, copied from the validated
+  # left-hand calibration.
+  mediapipe_rotation: {x: 12.05, y: 0.0, z: 10.0}
