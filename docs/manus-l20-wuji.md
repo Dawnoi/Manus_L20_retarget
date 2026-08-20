@@ -124,7 +124,7 @@ left/right orientation from the bag; then adjust only
 ### Native 25-Point L20 Layout
 
 `manus_layout:=l20_native_25` keeps the existing calibrated thumb path, but
-uses a distinct five-point Cartesian target for every long finger:
+uses a distinct five-point, segment-direction target for every long finger:
 
 ```text
 MANUS MCP -> L20 metacarpals
@@ -134,11 +134,13 @@ MANUS DIP -> L20 distal (URDF mimic observation)
 MANUS TIP -> L20 tip
 ```
 
-The cyan target uses the corresponding L20 URDF segment lengths. The yellow
-overlay is the transformed native MANUS 25-point skeleton, and the white
-overlay is L20 FK in that same 25-point topology. The distal point remains
-coupled to PIP by the L20 URDF; it is constrained by IK but does not introduce
-an additional command joint.
+The cyan target uses the corresponding L20 URDF segment lengths. Its direction
+objective gives MCP->PIP priority for `mcp_pitch/mcp_roll`, PIP->IP priority
+for `pip`, and uses IP->DIP plus DIP->TIP as mimic/terminal-direction terms.
+The yellow overlay is the transformed native MANUS 25-point skeleton, and the
+white overlay is L20 FK in that same 25-point topology. The distal point
+remains coupled to PIP by the L20 URDF; it is constrained by IK but does not
+introduce an additional command joint.
 
 Run it first in MuJoCo with all four long fingers on IK:
 

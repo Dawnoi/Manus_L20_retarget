@@ -93,14 +93,11 @@ cd /home/huangzizhe/work/wuji-l20-retarget
 source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
-  manus_layout:=l20_cmc_mcp \
-  ergonomics_fingers:=none \
+  manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
 ```
 
-其中 `ergonomics_fingers:=none` 明确关闭 Ergonomics 覆盖，避免空字符串
-被 ROS 参数解析为缺省值。启动前确保已停止其他 MANUS、标定界面或 MuJoCo
-进程。
+启动前确保已停止其他 MANUS、标定界面或 MuJoCo 进程。
 
 Use the comparison mode before sending commands to the physical hand:
 
@@ -112,10 +109,18 @@ ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
   thumb_sim_mode:=compare
 ```
 
-To compare MANUS MCP/PIP/IP/DIP/TIP directly against L20
-metacarpals/proximal/middle/distal/tip, start the independent native-25
-layout. It keeps the calibrated thumb solver unchanged and sends all four
-long fingers through five-point L20 IK:
+The native-25 layout keeps the calibrated thumb solver unchanged and sends all
+four long fingers through the strict joint-separated IK contract:
+
+```text
+MANUS MCP -> PIP -> L20 mcp_pitch/mcp_roll
+MANUS PIP -> IP  -> L20 pip
+MANUS IP  -> DIP -> L20 mimicked distal
+MANUS DIP -> TIP -> L20 tip direction
+```
+
+To compare the native MANUS points against L20
+metacarpals/proximal/middle/distal/tip:
 
 ```bash
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \

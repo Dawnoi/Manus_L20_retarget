@@ -23,10 +23,12 @@ if [[ ! -f "$sdk_source/lib/libManusSDK_Integrated.so" ]]; then
   exit 1
 fi
 
+set +u
 source /opt/ros/humble/setup.bash
 if [[ -f "$workspace_root/install/setup.bash" ]]; then
   source "$workspace_root/install/setup.bash"
 fi
+set -u
 
 needs_build=false
 if [[ ! -x "$publisher_binary" ]]; then
@@ -44,7 +46,9 @@ if [[ "$needs_build" == true ]]; then
     --cmake-args \
     -DPython3_EXECUTABLE=/usr/bin/python3.10 \
     -DPYTHON_EXECUTABLE=/usr/bin/python3.10
+  set +u
   source "$workspace_root/install/setup.bash"
+  set -u
 fi
 
 if [[ ! -x "$publisher_binary" ]]; then

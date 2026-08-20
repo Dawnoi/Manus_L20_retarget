@@ -106,8 +106,7 @@ protected:
     // Load the calibration selected by the ROS launch parameters.
     bool LoadCalibrationFile(uint32_t p_GloveId, Side p_Side);
 
-    // Qt MANUS SDK glove-calibration protocol. This only writes SDK .mcal files;
-    // L20 or Ergonomics calibration data is intentionally not handled here.
+    // Qt MANUS SDK glove-calibration protocol. This only writes SDK .mcal files.
     void OnCalibrationCommand(const std_msgs::msg::String::SharedPtr msg);
     void PublishCalibrationStatus(const std::string& p_Status);
     void PublishCalibrationGloves();

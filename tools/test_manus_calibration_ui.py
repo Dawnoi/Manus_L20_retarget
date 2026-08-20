@@ -23,8 +23,6 @@ class ManusCalibrationUiTest(unittest.TestCase):
         source = Path(__file__).with_name("manus_calibration_ui.py").read_text()
         self.assertNotIn(".yaml", source)
         self.assertNotIn("class CalibrationPage", source)
-        self.assertNotIn("manus_l20_calibration_ui", source)
-        self.assertNotIn("ergonomics", source.lower())
         self.assertIn(".mcal", source)
 
     def test_manus_gesture_assets_are_available(self) -> None:

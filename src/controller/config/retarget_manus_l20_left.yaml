@@ -38,10 +38,12 @@ retarget:
   # MCP roll and pitch a direct orientation target; L20 limits remain active.
   # The thumb is intentionally excluded from this long-finger term.
   w_long_finger_root_direction: 0.2
-  # Used only by manus_layout:=l20_native_25. The first target point is the
-  # fixed L20 metacarpals anchor; the remaining four are direct Cartesian
-  # constraints for proximal/middle/distal(mimic)/tip.
-  native_25_position_weights: [0.25, 1.0, 1.0, 1.0, 1.0]
+  # Used only by manus_layout:=l20_native_25. Native-25 solves joint
+  # directions rather than letting distal Cartesian errors pull MCP pitch.
+  # Position terms remain available for experiments but are disabled here.
+  native_25_position_weights: [0.0, 0.0, 0.0, 0.0, 0.0]
+  # MCP->PIP, PIP->IP, IP->DIP (mimic), and DIP->TIP direction weights.
+  native_25_direction_weights: [8.0, 4.0, 2.0, 4.0]
   full_hand_origin: mcp
   # All five fingers are solved by Wuji IK.
   wuji_ik_fingers: [thumb, index, middle, ring, pinky]
@@ -101,4 +103,4 @@ retarget:
   # Global MANUS-to-L20 palm-frame alignment. In the left Wuji frame, X is
   # normal to the palm: +X rotates the cyan skeleton counterclockwise in the
   # palm view, correcting the observed clockwise offset against L20 FK.
-  mediapipe_rotation: {x: 12.05, y: 0.0, z: 20.0}
+  mediapipe_rotation: {x: 12.05, y: 0.0, z: 10.0}

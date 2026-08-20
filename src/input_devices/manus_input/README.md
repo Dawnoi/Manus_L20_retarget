@@ -56,18 +56,29 @@ Replug the dongle (or reboot) after installing the rule. Verify with
 
 ## 3. Calibration
 
-A per-user calibration file is required for each hand. MANUS Core (Windows) is
-the only supported calibration tool.
+A per-user calibration file is required for each hand. This workspace includes
+a Qt MANUS SDK glove-calibration tool; MANUS Core (Windows) remains compatible
+with the same `.mcal` files.
 
-1. Install **MANUS Core** on a Windows PC.
-2. Connect both gloves and run the in-app calibration flow.
-3. Export calibration files (`.mcal` format) for left and right hand.
-4. Copy the files onto the teleop machine:
+To calibrate locally, connect the gloves and run:
 
-   ```bash
-   cp /path/to/left_calibration.mcal  src/input_devices/manus_input/manus_ros2/calibration/LeftMetaglovePro.mcal
-   cp /path/to/right_calibration.mcal src/input_devices/manus_input/manus_ros2/calibration/RightMetaglovePro.mcal
-   ```
+```bash
+cd /home/huangzizhe/work/wuji-l20-retarget
+source tools/setup_xr_env.sh
+./tools/run_calibration_ui.sh
+```
+
+The Qt tool writes `Calibration_left.mcal` or `Calibration_right.mcal` to the
+MANUS calibration directory. It only produces MANUS `.mcal` files and does not
+generate L20 or other YAML calibration files.
+
+Alternatively, use **MANUS Core** on a Windows PC, export `.mcal` files, and
+copy them onto the teleop machine:
+
+```bash
+cp /path/to/left_calibration.mcal  src/input_devices/manus_input/manus_ros2/calibration/LeftMetaglovePro.mcal
+cp /path/to/right_calibration.mcal src/input_devices/manus_input/manus_ros2/calibration/RightMetaglovePro.mcal
+```
 
 The driver auto-loads these on startup and prints
 `Calibration loaded successfully for Left/Right glove`.

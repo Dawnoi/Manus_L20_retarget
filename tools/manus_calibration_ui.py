@@ -128,7 +128,7 @@ class SystemPage(QWidget):
         title = QLabel("系统连接状态")
         title.setObjectName("pageTitle")
         root.addWidget(title)
-        subtitle = QLabel("标定只依赖 ROS2 图和 MANUS 手套话题，不连接 L20 控制通道")
+        subtitle = QLabel("标定只依赖 ROS2 图和 MANUS 手套话题")
         subtitle.setObjectName("subtitle")
         root.addWidget(subtitle)
 
@@ -854,7 +854,7 @@ class MainWindow(QMainWindow):
         brand = QLabel("灵巧手标定")
         brand.setObjectName("brand")
         side.addWidget(brand)
-        product = QLabel("MANUS · L20")
+        product = QLabel("MANUS SDK")
         product.setObjectName("product")
         side.addWidget(product, alignment=Qt.AlignLeft)
         side.addSpacing(34)

@@ -9,6 +9,7 @@ import sys
 import rclpy
 from manus_ros2_msgs.msg import ManusGlove
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from std_msgs.msg import String
 
 SKELETON_HZ = 30.0
@@ -28,10 +29,10 @@ class CalibrationBridge(Node):
             self.create_subscription(
                 ManusGlove,
                 topic,
-                lambda message, value=hand: self._cache_skeleton(value, message),
-                1,
+                self._cache_skeleton,
+                qos_profile_sensor_data,
             )
-            for hand, topic in (("right", "/manus_glove_0"), ("left", "/manus_glove_1"))
+            for topic in ("/manus_glove_0", "/manus_glove_1")
         ]
         self.skeletons: dict[str, ManusGlove] = {}
         self.skeleton_dirty: set[str] = set()
@@ -42,7 +43,12 @@ class CalibrationBridge(Node):
         message.data = command
         self.publisher.publish(message)
 
-    def _cache_skeleton(self, hand: str, message: ManusGlove) -> None:
+    def _cache_skeleton(self, message: ManusGlove) -> None:
+        # Topic numbering follows SDK discovery order. The message side is the
+        # stable source of truth for assigning the preview to left/right.
+        hand = message.side.lower()
+        if hand not in {"left", "right"}:
+            return
         self.skeletons[hand] = message
         self.skeleton_dirty.add(hand)
 

@@ -179,7 +179,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         ]
         self.native_25_position_weights = np.asarray(
             retarget_config.get(
-                'native_25_position_weights', [0.25, 1.0, 1.0, 1.0, 1.0]
+                'native_25_position_weights', [0.0, 0.0, 0.0, 0.0, 0.0]
             ),
             dtype=np.float64,
         )
@@ -187,11 +187,27 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
             self.native_25_position_weights.shape != (5,)
             or not np.isfinite(self.native_25_position_weights).all()
             or np.any(self.native_25_position_weights < 0.0)
-            or not np.any(self.native_25_position_weights > 0.0)
         ):
             raise ValueError(
                 'retarget.native_25_position_weights must contain five '
                 'non-negative finite values for metacarpals/proximal/middle/distal/tip'
+            )
+        self.native_25_direction_weights = np.asarray(
+            retarget_config.get(
+                'native_25_direction_weights', [8.0, 4.0, 2.0, 4.0]
+            ),
+            dtype=np.float64,
+        )
+        if (
+            self.native_25_direction_weights.shape != (4,)
+            or not np.isfinite(self.native_25_direction_weights).all()
+            or np.any(self.native_25_direction_weights < 0.0)
+            or not np.any(self.native_25_direction_weights > 0.0)
+        ):
+            raise ValueError(
+                'retarget.native_25_direction_weights must contain four '
+                'non-negative finite values for MCP/PIP/IP/DIP segments, '
+                'with at least one positive value'
             )
 
         # Optional extensions (default: inactive, equivalent to the base loss).
@@ -470,7 +486,14 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         target_keypoints_cm: np.ndarray,
         last_qpos: Optional[np.ndarray],
     ) -> tuple[float, np.ndarray]:
-        """Evaluate direct five-point long-finger position losses and gradient."""
+        """Evaluate native long-finger segment losses and their gradient.
+
+        Native-25 uses the MANUS MCP->PIP segment to solve L20 MCP roll/pitch,
+        then uses PIP->IP for L20 PIP flexion. Segment directions are the
+        primary objective so downstream flexion errors cannot rotate the MCP
+        to compensate for a Cartesian endpoint mismatch. Position weights are
+        retained as an optional compatibility term and default to zero.
+        """
         values = np.asarray(qpos, dtype=np.float64)
         self.robot.compute_forward_kinematics(values)
         positions = np.asarray(
@@ -490,9 +513,13 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
             (15, 16, 17, 18, 19),
             (20, 21, 22, 23, 24),
         )
+        active_fingers = int(np.count_nonzero(self._active_finger_mask[1:]))
         active_weight = float(
-            self.native_25_position_weights.sum()
-            * np.count_nonzero(self._active_finger_mask[1:])
+            (
+                self.native_25_position_weights.sum()
+                + self.native_25_direction_weights.sum()
+            )
+            * active_fingers
         )
         if active_weight <= 0.0:
             raise ValueError('solve_native25 requires at least one active long finger')
@@ -521,6 +548,50 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                         / active_weight
                     )
                     total_grad += coefficient * ((difference / distance) @ jacobians[link_index])
+
+            # Direction targets provide the joint-level contract:
+            # MCP->PIP -> mcp_pitch/mcp_roll, PIP->IP -> pip, IP->DIP ->
+            # mimicked distal, and DIP->TIP -> terminal direction.
+            for from_index, to_index, weight in zip(
+                range(4),
+                range(1, 5),
+                self.native_25_direction_weights,
+            ):
+                if weight == 0.0:
+                    continue
+                target_vector = target[slots[to_index]] - target[slots[from_index]]
+                target_length = float(np.linalg.norm(target_vector))
+                if target_length <= 1e-8:
+                    continue
+                target_direction = target_vector / target_length
+                robot_vector = positions[link_indices[to_index]] - positions[link_indices[from_index]]
+                robot_length = float(np.linalg.norm(robot_vector))
+                if robot_length <= 1e-8:
+                    continue
+                robot_direction = robot_vector / robot_length
+                difference = robot_direction - target_direction
+                distance = float(np.linalg.norm(difference))
+                total_loss += (
+                    float(weight)
+                    * huber_loss_np(distance, self.huber_delta_dir)
+                    / active_weight
+                )
+                if distance <= 1e-8:
+                    continue
+                jacobian = jacobians[link_indices[to_index]] - jacobians[link_indices[from_index]]
+                normalization_jacobian = (
+                    np.eye(3) - np.outer(robot_direction, robot_direction)
+                ) / robot_length
+                coefficient = (
+                    float(weight)
+                    * huber_loss_grad_np(distance, self.huber_delta_dir)
+                    / active_weight
+                )
+                total_grad += coefficient * (
+                    (difference / distance)
+                    @ normalization_jacobian
+                    @ jacobian
+                )
 
         if last_qpos is not None and self._active_qpos_indices.size:
             previous = np.asarray(last_qpos, dtype=np.float64)
