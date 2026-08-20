@@ -71,10 +71,8 @@ src/camera/config/udev/99-teleop-cameras.rules
 src/controller/controller/l20_four_finger_yaw.py
 src/controller/test/test_l20_four_finger_yaw.py
 
-# Local reference copies and vendor binaries. The runtime calibration tables
-# needed by the hybrid controller are versioned in src/controller/config/
-# ergonomics instead. Do not publish MANUS vendor source or binaries without
-# explicit redistribution rights.
+# Local reference copies and vendor binaries. Do not publish MANUS vendor
+# source or binaries without explicit redistribution rights.
 Manus_L20_retarget-pick/
 temp/
 third_party/

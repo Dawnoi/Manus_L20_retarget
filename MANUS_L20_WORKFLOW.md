@@ -41,15 +41,11 @@ python -c 'import wuji_retargeting; print(wuji_retargeting.__file__)'
 
 The printed path must contain `wuji-l20-retarget/install/`.
 
-The Ergonomics calibration tables remain available under
-`src/controller/config/ergonomics` for explicit fallback tests, but the default
-launch keeps all five fingers from Wuji IK. The Qt calibration tool is a
-separately licensed local dependency. If it is not copied into
-`Manus_L20_retarget-pick/`, set `MANUS_L20_CALIBRATION_UI_ROOT` to its existing
-licensed location before running `tools/run_calibration_ui.sh`. The launcher
-uses the package SDK when available and otherwise falls back to the MANUS SDK
-already installed for `manus_ros2` in this workspace. A Git LFS pointer is not
-a usable SDK library.
+The launch files solve all five fingers with Wuji IK. The Qt MANUS glove
+calibration tool is included in this workspace at
+`tools/manus_calibration_ui.py`; its bridge and SDK publisher are also built
+from the current workspace. It only produces MANUS `.mcal` files and does not
+generate YAML files.
 
 ## MANUS Qt Calibration
 
@@ -90,6 +86,22 @@ override the left-hand file directly when needed.
 
 ## MuJoCo Simulation
 
+启动当前验证过的左手 MuJoCo 全指 Wuji IK 模式：
+
+```bash
+cd /home/huangzizhe/work/wuji-l20-retarget
+source tools/setup_xr_env.sh
+
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  manus_layout:=l20_cmc_mcp \
+  ergonomics_fingers:=none \
+  thumb_sim_mode:=angles
+```
+
+其中 `ergonomics_fingers:=none` 明确关闭 Ergonomics 覆盖，避免空字符串
+被 ROS 参数解析为缺省值。启动前确保已停止其他 MANUS、标定界面或 MuJoCo
+进程。
+
 Use the comparison mode before sending commands to the physical hand:
 
 ```bash
@@ -107,17 +119,13 @@ long fingers through five-point L20 IK:
 
 ```bash
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
-  manus_layout:=l20_native_25 \
-  ergonomics_fingers:=none
+  manus_layout:=l20_native_25
 ```
 
 In `compare` mode, the white MuJoCo hand is the continuous all-finger Wuji IK
 path. The magenta FK skeleton is the same command after conversion to L20
 bytes and inverse conversion to joint angles. Large separation identifies
 byte-range clipping or byte mapping differences.
-
-To explicitly restore the previous ring/pinky Ergonomics overlay for a
-comparison, add `ergonomics_fingers:=ring,pinky` to the launch command.
 
 Other modes:
 
@@ -165,9 +173,8 @@ ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
   debug_thumb_command:=false
 ```
 
-This launch uses Wuji IK for all five fingers by default. Its controller launch
-explicitly disables the command rate limiter. To test the previous hybrid
-path, add `ergonomics_fingers:=ring,pinky`.
+This launch uses Wuji IK for all five fingers. Its controller launch explicitly
+disables the command rate limiter.
 For qpos and byte diagnostics, change only the final launch argument:
 
 ```bash

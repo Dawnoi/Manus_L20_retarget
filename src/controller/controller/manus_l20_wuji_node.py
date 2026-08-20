@@ -22,12 +22,6 @@ from std_msgs.msg import Bool, Float32MultiArray, UInt8MultiArray
 from .common import get_default_qos, get_package_config_path
 from .l20_geometry import L20RetargetGeometry
 from .l20_command_mapper import L20CommandMapper, L20CommandRateLimiter
-from .l20_four_finger_ergonomics import (
-    DEFAULT_ERGONOMICS_FINGERS,
-    FourFingerErgonomics,
-    apply_four_finger_slots,
-    parse_ergonomics_fingers,
-)
 from .l20_sdk_layout import sdk_command_from_control_command
 from .manus_landmarks import (
     TRANSFORMS,
@@ -58,11 +52,6 @@ class ManusL20WujiNode(Node):
         control_rate_hz: float,
         watchdog_timeout_sec: float,
         estop_topic: str,
-        finger_flexion_calibration: Optional[str] = None,
-        finger_yaw_calibration: Optional[str] = None,
-        root_gamma: float = 1.0,
-        tip_gamma: float = 1.0,
-        ergonomics_fingers: tuple[str, ...] = DEFAULT_ERGONOMICS_FINGERS,
         command_limiter_enabled: bool = True,
         thumb_zero_calibration: Optional[str] = None,
         debug_thumb_command: bool = False,
@@ -117,23 +106,11 @@ class ManusL20WujiNode(Node):
         self._command_limiter_enabled = command_limiter_enabled
         self._debug_thumb_command = debug_thumb_command
         self._last_thumb_debug_time = 0.0
-        self._ergonomics_fingers = parse_ergonomics_fingers(ergonomics_fingers)
-        if self._ergonomics_fingers and bool(finger_flexion_calibration) != bool(finger_yaw_calibration):
-            raise ValueError("both four-finger Ergonomics calibration files are required")
-        self._four_finger = (
-            FourFingerErgonomics.from_files(finger_flexion_calibration, finger_yaw_calibration)
-            if self._ergonomics_fingers and finger_flexion_calibration else None
-        )
-        self._root_gamma = max(0.05, float(root_gamma))
-        self._tip_gamma = max(0.05, float(tip_gamma))
-
         self._latest_keypoints: Optional[np.ndarray] = None
         self._latest_frame_keypoints: Optional[np.ndarray] = None
         self._latest_native_keypoints: Optional[np.ndarray] = None
-        self._latest_four_finger_command: Optional[np.ndarray] = None
-        # The temporal regularizer must follow the command that was actually
-        # fused (IK + Ergonomics + optional safety filter), not the discarded
-        # ring/pinky portion of the previous pure Wuji solve.
+        # The temporal regularizer follows the command after the optional
+        # L20 safety filter, so the optimizer starts from the pose being sent.
         self._last_fused_qpos: Optional[np.ndarray] = None
         self._last_input_time: Optional[float] = None
         self._input_lock = threading.Lock()
@@ -155,7 +132,6 @@ class ManusL20WujiNode(Node):
             f"command_topic={command_topic}, landmarks_topic={landmarks_topic}, "
             f"rate={control_rate_hz:.1f}Hz, "
             f"command_limiter={'enabled' if command_limiter_enabled else 'disabled'}, "
-            f"ergonomics_fingers={self._ergonomics_fingers if self._four_finger else 'disabled'}, "
             f"wuji_keypoint_layout={self._retargeter.optimizer.keypoint_layout}, "
             f"retarget_config={retarget_config}, command_config={command_config}"
         )
@@ -185,12 +161,6 @@ class ManusL20WujiNode(Node):
                 if transform is None:
                     raise ValueError(f"unknown MANUS coordinate transform: {self._manus_transform!r}")
                 native_keypoints = native_keypoints @ transform.T
-            four_finger_command = None
-            if self._four_finger is not None:
-                ergonomics = {str(item.type): float(item.value) for item in msg.ergonomics if item.type}
-                four_finger_command = self._four_finger.command(
-                    ergonomics, root_gamma=self._root_gamma, tip_gamma=self._tip_gamma
-                )
         except ValueError as exc:
             self._log_input_error(f"dropped invalid MANUS skeleton: {exc}")
             return
@@ -206,7 +176,6 @@ class ManusL20WujiNode(Node):
             self._latest_keypoints = keypoints
             self._latest_frame_keypoints = frame_keypoints
             self._latest_native_keypoints = native_keypoints
-            self._latest_four_finger_command = four_finger_command
             self._last_input_time = time.monotonic()
 
     def _on_estop(self, msg: Bool) -> None:
@@ -226,8 +195,6 @@ class ManusL20WujiNode(Node):
             self._latest_frame_keypoints = None
             native_keypoints = self._latest_native_keypoints
             self._latest_native_keypoints = None
-            four_finger_command = self._latest_four_finger_command
-            self._latest_four_finger_command = None
             last_input_time = self._last_input_time
 
         if self._estop:
@@ -262,14 +229,6 @@ class ManusL20WujiNode(Node):
                     )
                 qpos = self._retargeter.lp_filter.next(qpos)
                 command = self._mapper.command_from_qpos(qpos, self._joint_qpos_indices)
-                if self._four_finger is not None:
-                    if four_finger_command is None:
-                        raise ValueError("MANUS frame has no usable four-finger Ergonomics data")
-                    command = apply_four_finger_slots(
-                        command,
-                        four_finger_command,
-                        fingers=self._ergonomics_fingers,
-                    )
                 self._log_thumb_command(qpos, command)
             except Exception as exc:  # Retargeter errors must never publish stale motion.
                 self._log_input_error(f"retargeting failed; frame dropped: {exc}")
@@ -398,15 +357,6 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument("--control-rate", type=float, default=DEFAULT_CONTROL_RATE_HZ)
     parser.add_argument("--watchdog-timeout", type=float, default=DEFAULT_WATCHDOG_TIMEOUT_SEC)
-    parser.add_argument("--finger-flexion-calibration")
-    parser.add_argument("--finger-yaw-calibration")
-    parser.add_argument("--root-gamma", type=float, default=1.0)
-    parser.add_argument("--tip-gamma", type=float, default=1.0)
-    parser.add_argument(
-        "--ergonomics-fingers",
-        default=",".join(DEFAULT_ERGONOMICS_FINGERS),
-        help="Comma-separated long fingers overridden by Ergonomics; empty keeps Wuji IK",
-    )
     parser.add_argument("--disable-command-limiter", action="store_true")
     parser.add_argument("--thumb-zero-calibration")
     parser.add_argument("--debug-thumb-command", default="false")
@@ -427,8 +377,6 @@ def main(argv: Optional[list[str]] = None) -> None:
     for path in (
         retarget_config,
         command_config,
-        args.finger_flexion_calibration,
-        args.finger_yaw_calibration,
         args.thumb_zero_calibration,
     ):
         if path is None:
@@ -449,11 +397,6 @@ def main(argv: Optional[list[str]] = None) -> None:
         control_rate_hz=args.control_rate,
         watchdog_timeout_sec=args.watchdog_timeout,
         estop_topic=args.estop_topic,
-        finger_flexion_calibration=args.finger_flexion_calibration,
-        finger_yaw_calibration=args.finger_yaw_calibration,
-        root_gamma=args.root_gamma,
-        tip_gamma=args.tip_gamma,
-        ergonomics_fingers=parse_ergonomics_fingers(args.ergonomics_fingers),
         command_limiter_enabled=not args.disable_command_limiter,
         thumb_zero_calibration=args.thumb_zero_calibration,
         debug_thumb_command=_parse_bool(args.debug_thumb_command, "--debug-thumb-command"),

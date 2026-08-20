@@ -25,10 +25,6 @@ def generate_launch_description() -> LaunchDescription:
         "MANUS_LEFT_CALIBRATION",
         default_value=PathJoinSubstitution([manus_calibration_root, "Calibration_left.mcal"]),
     )
-    root = EnvironmentVariable(
-        "MANUS_L20_ERGONOMICS_ROOT",
-        default_value=PathJoinSubstitution([controller_share, "config", "ergonomics"]),
-    )
     local_left_urdf = PathJoinSubstitution(
         [l20_description_share, "urdf", "linkerhand_L20v10.1_left_wuji_compatible.urdf"]
     )
@@ -40,10 +36,6 @@ def generate_launch_description() -> LaunchDescription:
             default_value="l20_root_mcp",
             choices=("landmark", "metaglove_pro", "l20_root_mcp", "l20_cmc_mcp", "l20_native_25"),
         ),
-        DeclareLaunchArgument("root_gamma", default_value="1.0"),
-        DeclareLaunchArgument("tip_gamma", default_value="1.0"),
-        DeclareLaunchArgument("ergonomics_fingers", default_value=""),
-        DeclareLaunchArgument("ergonomics_calibration_root", default_value=root),
         DeclareLaunchArgument("left_calibration_path", default_value=left_calibration_default),
         DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value=local_left_urdf)),
         DeclareLaunchArgument("wuji_pythonpath", default_value=EnvironmentVariable("WUJI_RETARGETING_PYTHONPATH", default_value="")),
@@ -65,10 +57,7 @@ def generate_launch_description() -> LaunchDescription:
                 "--side", "left", "--retarget-config", PathJoinSubstitution([controller_share, "config", "retarget_manus_l20_left.yaml"]),
                 "--command-config", PathJoinSubstitution([controller_share, "config", "l20_command_left.yaml"]),
                 "--command-topic", "/l20/left/command", "--manus-layout", LaunchConfiguration("manus_layout"),
-                "--control-rate", LaunchConfiguration("control_rate"), "--finger-flexion-calibration", PathJoinSubstitution([LaunchConfiguration("ergonomics_calibration_root"), "finger_flexion_ergonomics_left_calibration.yaml"]),
-                "--finger-yaw-calibration", PathJoinSubstitution([LaunchConfiguration("ergonomics_calibration_root"), "finger_yaw_ergonomics_left_calibration.yaml"]),
-                "--root-gamma", LaunchConfiguration("root_gamma"), "--tip-gamma", LaunchConfiguration("tip_gamma"),
-                "--ergonomics-fingers", LaunchConfiguration("ergonomics_fingers"),
+                "--control-rate", LaunchConfiguration("control_rate"),
             ],
         ),
     ])

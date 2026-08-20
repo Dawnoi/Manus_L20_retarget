@@ -29,11 +29,9 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
 
         retarget_config = config.get('retarget', {})
 
-        # Hybrid L20 deployments may keep Ergonomics as the source for a
-        # subset of long fingers. The optimizer remains one shared FK/
-        # Jacobian problem, but only the configured fingers contribute target
-        # losses and soft penalties. Omitting the option preserves the
-        # original all-five-finger Wuji behavior.
+        # Keep one shared FK/Jacobian problem while allowing configurations to
+        # limit target losses and soft penalties to selected fingers. Omitting
+        # the option preserves the all-five-finger Wuji behavior.
         self.optimize_fingers = _parse_optimize_fingers(
             retarget_config.get('wuji_ik_fingers')
         )

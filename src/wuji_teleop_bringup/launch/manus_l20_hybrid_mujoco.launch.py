@@ -25,10 +25,6 @@ def generate_launch_description() -> LaunchDescription:
         "MANUS_LEFT_CALIBRATION",
         default_value=PathJoinSubstitution([manus_calibration_root, "Calibration_left.mcal"]),
     )
-    ergonomics_root = EnvironmentVariable(
-        "MANUS_L20_ERGONOMICS_ROOT",
-        default_value=PathJoinSubstitution([controller_share, "config", "ergonomics"]),
-    )
     local_left_urdf = PathJoinSubstitution(
         [l20_description_share, "urdf", "linkerhand_L20v10.1_left_wuji_compatible.urdf"]
     )
@@ -41,11 +37,7 @@ def generate_launch_description() -> LaunchDescription:
             choices=("landmark", "metaglove_pro", "l20_root_mcp", "l20_cmc_mcp", "l20_native_25"),
         ),
         DeclareLaunchArgument("filter_alpha", default_value="1.0"),
-        DeclareLaunchArgument("root_gamma", default_value="1.0"),
-        DeclareLaunchArgument("tip_gamma", default_value="1.0"),
-        DeclareLaunchArgument("ergonomics_fingers", default_value=""),
         DeclareLaunchArgument("thumb_sim_mode", default_value="angles"),
-        DeclareLaunchArgument("ergonomics_calibration_root", default_value=ergonomics_root),
         DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value=local_left_urdf)),
         DeclareLaunchArgument("left_calibration_path", default_value=left_calibration_default),
         DeclareLaunchArgument("mujoco_pythonpath", default_value=EnvironmentVariable("MUJOCO_PYTHONPATH", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages")),
@@ -76,11 +68,6 @@ def generate_launch_description() -> LaunchDescription:
                 "--frame", LaunchConfiguration("frame"),
                 "--manus-layout", LaunchConfiguration("manus_layout"),
                 "--filter-alpha", LaunchConfiguration("filter_alpha"),
-                "--finger-flexion-calibration", PathJoinSubstitution([LaunchConfiguration("ergonomics_calibration_root"), "finger_flexion_ergonomics_left_calibration.yaml"]),
-                "--finger-yaw-calibration", PathJoinSubstitution([LaunchConfiguration("ergonomics_calibration_root"), "finger_yaw_ergonomics_left_calibration.yaml"]),
-                "--root-gamma", LaunchConfiguration("root_gamma"),
-                "--tip-gamma", LaunchConfiguration("tip_gamma"),
-                "--ergonomics-fingers", LaunchConfiguration("ergonomics_fingers"),
                 "--thumb-sim-mode", LaunchConfiguration("thumb_sim_mode"),
             ],
         ),

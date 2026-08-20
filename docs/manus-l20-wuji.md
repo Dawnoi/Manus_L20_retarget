@@ -144,8 +144,7 @@ Run it first in MuJoCo with all four long fingers on IK:
 
 ```bash
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
-  manus_layout:=l20_native_25 \
-  ergonomics_fingers:=none
+  manus_layout:=l20_native_25
 ```
 
 ## L20 Calibration

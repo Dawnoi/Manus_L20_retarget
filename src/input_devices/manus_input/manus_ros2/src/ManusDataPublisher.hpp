@@ -7,11 +7,13 @@
 #include <vector>
 #include <memory>
 #include <deque>
+#include <map>
+#include <string>
 
 #include "rclcpp/rclcpp.hpp"
-#include "manus_ros2_msgs/msg/manus_ergonomics.hpp"
 #include "manus_ros2_msgs/msg/manus_glove.hpp"
 #include "manus_ros2_msgs/msg/manus_raw_node.hpp"
+#include "std_msgs/msg/string.hpp"
 
 /// @brief The type of connection to core.
 enum class ConnectionType : int
@@ -86,9 +88,6 @@ public:
     static void OnRawDeviceDataStreamCallback(
         const RawDeviceDataInfo *const p_RawDeviceDataInfo);
     
-    static void OnErgonomicsStreamCallback(
-        const ErgonomicsStream *const p_ErgonomicsStream);
-
     static void OnLandscapeCallback(
         const Landscape *const p_LandscapeStream);
 
@@ -104,12 +103,15 @@ protected:
 
     std::string ChainTypeToString(ChainType p_ChainType);
 
-    Side ErgonomicsDataTypeToSide(ErgonomicsDataType p_ErgonomicsDataType);
-
-    std::string ErgonomicsDataTypeToString(ErgonomicsDataType p_ErgonomicsDataType);
-
     // Load the calibration selected by the ROS launch parameters.
     bool LoadCalibrationFile(uint32_t p_GloveId, Side p_Side);
+
+    // Qt MANUS SDK glove-calibration protocol. This only writes SDK .mcal files;
+    // L20 or Ergonomics calibration data is intentionally not handled here.
+    void OnCalibrationCommand(const std_msgs::msg::String::SharedPtr msg);
+    void PublishCalibrationStatus(const std::string& p_Status);
+    void PublishCalibrationGloves();
+    bool SaveGloveCalibration(uint32_t p_GloveID, Side p_Side, std::string& p_Path);
 
     static ManusDataPublisher *s_Instance;
 
@@ -120,6 +122,16 @@ protected:
     std::string m_RightCalibrationPath;
     bool m_LeftCalibrationLoaded = false;
     bool m_RightCalibrationLoaded = false;
+
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr m_CalibrationStatusPublisher;
+    rclcpp::Subscription<std_msgs::msg::String>::SharedPtr m_CalibrationCommandSubscriber;
+    std::string m_CalibrationOutputDir;
+    uint32_t m_CalibrationGloveID = 0;
+    uint32_t m_CalibrationStep = 0;
+    uint32_t m_CalibrationStepCount = 0;
+    Side m_CalibrationSide = Side_Invalid;
+    bool m_CalibrationActive = false;
+    bool m_CalibrationStepComplete = false;
     
     //Connection type in case of remote m_IP is used, if empty auto discovery is used
     ConnectionType m_ConnectionType = ConnectionType::ConnectionType_Integrated;
@@ -139,10 +151,6 @@ protected:
     //Add raw sensor data
     std::mutex m_RawSensorDataMutex;
     std::map<uint32_t, RawDeviceData> m_RawSensorDataMap;
-    
-    //Add ergonomics data
-    std::mutex m_ErgonomicsMutex;
-    std::map<uint32_t, ErgonomicsData> m_ErgonomicsDataMap;
     
     //Landscape data
     std::mutex m_LandscapeMutex;

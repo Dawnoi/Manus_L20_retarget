@@ -42,8 +42,7 @@ retarget:
   # fixed L20 metacarpals anchor; the remaining four are direct Cartesian
   # constraints for proximal/middle/distal(mimic)/tip.
   native_25_position_weights: [0.25, 1.0, 1.0, 1.0, 1.0]
-  # Trial mode: all five fingers are solved by Wuji. Ergonomics overlay is
-  # disabled by the default empty ergonomics_fingers launch argument.
+  # All five fingers are solved by Wuji IK.
   wuji_ik_fingers: [thumb, index, middle, ring, pinky]
   # Solve the calibrated thumb in its own IK problem so four-finger target
   # changes cannot move the thumb to another local optimum.

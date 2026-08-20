@@ -20,10 +20,8 @@ retarget:
   wuji_ik_fingers: [thumb, index, middle, ring, pinky]
 ```
 
-The optimizer keeps one shared FK/optimization problem. The L20 trial uses the
-full five-finger mask; the controller can still overlay ring and pinky from the
-calibrated MANUS Ergonomics command by passing
-`ergonomics_fingers:=ring,pinky`. The thumb remains on the configured Wuji
+The optimizer keeps one shared FK/optimization problem. The L20 integration
+uses the full five-finger mask and keeps the thumb on the configured Wuji
 full-hand path; no absolute path to the old checkout is needed at runtime.
 
 `third_party/wuji-retargeting-main` and `temp/wuji-retargeting-main` at the
