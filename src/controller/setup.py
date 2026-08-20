@@ -33,8 +33,6 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'tianji_arm_controller = controller.tianji_arm_node:main',
-            'wujihand_controller = controller.wujihand_node:main',
             'manus_l20_wuji_controller = controller.manus_l20_wuji_node:main',
             'manus_l20_hybrid_controller = controller.manus_l20_wuji_node:main',
             'manus_l20_mujoco_sim = controller.manus_l20_mujoco_sim:main',

@@ -235,27 +235,28 @@ class BaseOptimizer(ABC):
         self.huber_delta = retarget_config.get('huber_delta', 2.0)
         self.norm_delta = retarget_config.get('norm_delta', 0.04)
 
-        # Load URDF. Honor optimizer.urdf_path (e.g. a Wuji Hand 2 model) up front so the
-        # link-name resolution and FK index building below run against the actual
-        # hand; otherwise use the bundled default URDF for this side. Loading the
-        # override here (rather than swapping it in after indices are built) is what
-        # lets a differently-named URDF + optimizer.link_naming resolve correctly.
+        # The MANUS-L20 runtime must always use the configured L20 URDF. The
+        # bundled Wuji hand description is retained as a reference asset only;
+        # silently falling back to it would produce a valid-looking but wrong
+        # kinematic model when an L20 environment variable is missing.
         urdf_override = opt_config.get('urdf_path')
-        if urdf_override:
-            urdf_path = Path(os.path.expanduser(os.path.expandvars(str(urdf_override))))
-            if not urdf_path.is_absolute():
-                yaml_dir = config.get('__yaml_dir')
-                if yaml_dir is None:
-                    raise RuntimeError(
-                        "optimizer.urdf_path is relative but config['__yaml_dir'] not set; "
-                        "use Retargeter.from_yaml or set __yaml_dir explicitly"
-                    )
-                urdf_path = (Path(yaml_dir) / urdf_path).resolve()
-            if not urdf_path.exists():
-                raise FileNotFoundError(f"optimizer.urdf_path not found: {urdf_path}")
-            urdf_path = str(urdf_path)
-        else:
-            urdf_path = str((_PACKAGE_ROOT / f"wuji-description/hand/body/urdf/{self.hand_side}.urdf").resolve())
+        if not urdf_override:
+            raise RuntimeError(
+                "optimizer.urdf_path is required for the MANUS-L20 runtime; "
+                "set L20_LEFT_URDF or L20_RIGHT_URDF before loading Retargeter"
+            )
+        urdf_path = Path(os.path.expanduser(os.path.expandvars(str(urdf_override))))
+        if not urdf_path.is_absolute():
+            yaml_dir = config.get('__yaml_dir')
+            if yaml_dir is None:
+                raise RuntimeError(
+                    "optimizer.urdf_path is relative but config['__yaml_dir'] not set; "
+                    "use Retargeter.from_yaml or set __yaml_dir explicitly"
+                )
+            urdf_path = (Path(yaml_dir) / urdf_path).resolve()
+        if not urdf_path.exists():
+            raise FileNotFoundError(f"optimizer.urdf_path not found: {urdf_path}")
+        urdf_path = str(urdf_path)
         self.use_mimic_joints = bool(opt_config.get('use_mimic_joints', False))
         self.robot = RobotWrapper(
             urdf_path,
@@ -414,11 +415,9 @@ class BaseOptimizer(ABC):
             Optimizer instance
         """
         from .adaptive_analytical import AdaptiveOptimizerAnalytical
-        from .vector import VectorOptimizer
 
         registry = {
             'AdaptiveOptimizerAnalytical': AdaptiveOptimizerAnalytical,
-            'VectorOptimizer': VectorOptimizer,
         }
         opt_type = config.get('optimizer', {}).get('type', 'AdaptiveOptimizerAnalytical')
 

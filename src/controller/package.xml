@@ -3,7 +3,7 @@
 <package format="3">
   <name>controller</name>
   <version>0.1.0</version>
-  <description>Tianji Arm + Wuji Hand ROS2 controller nodes (single-machine TELEOP).</description>
+  <description>MANUS glove to LinkerHand L20 controller nodes.</description>
   <maintainer email="dev@wuji.com">Wuji Robotics</maintainer>
   <license>MIT</license>
 
@@ -18,9 +18,7 @@
   <depend>geometry_msgs</depend>
   <depend>manus_ros2_msgs</depend>
 
-  <!-- Hardware-interface dependencies -->
-  <exec_depend>tianji_output</exec_depend>
-  <exec_depend>wujihand_output</exec_depend>
+  <!-- MANUS-L20 retargeting dependency -->
   <exec_depend>wuji_retargeting</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>

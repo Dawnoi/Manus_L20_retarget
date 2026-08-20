@@ -59,12 +59,15 @@ echo "WUJI_L20_ROOT=$WUJI_L20_ROOT"
 echo "L20_SDK_ROOT=$L20_SDK_ROOT"
 echo "L20_LEFT_URDF=$L20_LEFT_URDF"
 
-# ROS Humble's colcon invokes /usr/bin/python3 for ament_python packages. The
-# runtime PYTHONPATH above is required by controller nodes, but it also exposes
-# xr's setuptools to that build subprocess. Strip it only for colcon; all ROS
-# and Python commands keep the normal runtime environment.
+# ROS Humble's CMake packages must be configured with the system Python. The
+# runtime PYTHONPATH and conda PATH above are required by controller nodes, but
+# they expose xr's Python to ament's build subprocess. Isolate both only for
+# colcon; normal ROS/Python commands keep the xr runtime environment.
 if [[ -x /usr/bin/colcon ]]; then
   colcon() {
-    env -u PYTHONPATH /usr/bin/colcon "$@"
+    env -u LD_LIBRARY_PATH \
+      PYTHONPATH=/opt/ros/humble/lib/python3.10/site-packages:/opt/ros/humble/local/lib/python3.10/dist-packages \
+      PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+      /usr/bin/colcon "$@"
   }
 fi

@@ -23,7 +23,7 @@ setup(
     zip_safe=True,
     maintainer='Wentao Zhang',
     maintainer_email='maintainers@wuji-tec.com',
-    description='Launch files for Wuji Hand and Tianji Arm teleoperation',
+    description='Launch files for MANUS glove to LinkerHand L20 teleoperation',
     license='MIT',
     tests_require=['pytest'],
     entry_points={
