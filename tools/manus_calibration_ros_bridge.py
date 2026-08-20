@@ -13,6 +13,7 @@ from rclpy.qos import qos_profile_sensor_data
 from std_msgs.msg import String
 
 SKELETON_HZ = 30.0
+STATUS_HZ = 1.0
 
 
 class CalibrationBridge(Node):
@@ -37,6 +38,10 @@ class CalibrationBridge(Node):
         self.skeletons: dict[str, ManusGlove] = {}
         self.skeleton_dirty: set[str] = set()
         self.skeleton_timer = self.create_timer(1.0 / SKELETON_HZ, self._publish_skeletons)
+        # MANUS Core may enumerate the dongle and gloves several seconds
+        # after the publisher connects. Refreshing status avoids a one-shot
+        # startup race where the UI permanently sees GLOVES=0,0.
+        self.status_timer = self.create_timer(1.0 / STATUS_HZ, self._request_status)
 
     def send(self, command: str) -> None:
         message = String()
@@ -64,6 +69,9 @@ class CalibrationBridge(Node):
             )
             print(f"SKELETON\t{hand}\t{payload}", flush=True)
         self.skeleton_dirty.clear()
+
+    def _request_status(self) -> None:
+        self.send("status")
 
 
 def main() -> int:

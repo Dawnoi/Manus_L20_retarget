@@ -33,22 +33,36 @@ set -u
 needs_build=false
 if [[ ! -x "$publisher_binary" ]]; then
   needs_build=true
-elif find "$publisher_source/src" "$message_source/msg" "$publisher_source/CMakeLists.txt" \
-    "$message_source/CMakeLists.txt" -type f -newer "$publisher_binary" -print -quit | grep -q .; then
-  needs_build=true
+else
+  # install/ uses a symlink to the colcon build artifact. Compare source
+  # timestamps with the real binary; the symlink's own mtime is not updated
+  # by every rebuild and would otherwise trigger a build on every launch.
+  publisher_binary_real="$(readlink -f "$publisher_binary")"
+  if [[ ! -x "$publisher_binary_real" ]] ||
+     find "$publisher_source/src" "$message_source/msg" "$publisher_source/CMakeLists.txt" \
+       "$message_source/CMakeLists.txt" -type f -newer "$publisher_binary_real" -print -quit | grep -q .; then
+    needs_build=true
+  fi
 fi
 
 if [[ "$needs_build" == true ]]; then
-  echo "Building the workspace MANUS publisher..."
-  colcon build \
-    --packages-select manus_ros2_msgs manus_ros2 \
-    --symlink-install \
-    --cmake-args \
-    -DPython3_EXECUTABLE=/usr/bin/python3.10 \
-    -DPYTHON_EXECUTABLE=/usr/bin/python3.10
-  set +u
-  source "$workspace_root/install/setup.bash"
-  set -u
+  if [[ "${MANUS_CALIBRATION_AUTO_BUILD:-0}" == "1" ]]; then
+    echo "MANUS publisher is missing or older than its source; building it now."
+    colcon build \
+      --packages-select manus_ros2_msgs manus_ros2 \
+      --symlink-install \
+      --cmake-args \
+      -DPython3_EXECUTABLE=/usr/bin/python3.10 \
+      -DPYTHON_EXECUTABLE=/usr/bin/python3.10
+    set +u
+    source "$workspace_root/install/setup.bash"
+    set -u
+  else
+    echo "MANUS publisher is missing or older than its source: $publisher_binary" >&2
+    echo "Build first with: colcon build --packages-select manus_ros2_msgs manus_ros2 --symlink-install" >&2
+    echo "Or allow this launcher to build it with MANUS_CALIBRATION_AUTO_BUILD=1." >&2
+    exit 1
+  fi
 fi
 
 if [[ ! -x "$publisher_binary" ]]; then
@@ -81,18 +95,23 @@ publisher_is_running() {
     timeout 2s ros2 node list --no-daemon 2>/dev/null | grep -Eq '(^|/)manus_data_publisher$'
 }
 
-if ! publisher_is_running; then
-  echo "Starting workspace MANUS publisher..."
-  "$publisher_binary" --ros-args \
-    -p "calibration_output_dir:=$calibration_dir" &
-  publisher_pid=$!
-  sleep 0.5
-  if ! kill -0 "$publisher_pid" 2>/dev/null; then
-    wait "$publisher_pid" || true
-    publisher_pid=""
-    echo "MANUS publisher failed to start; check MANUS Core, Dongle, and USB permissions." >&2
-    exit 1
-  fi
+if publisher_is_running; then
+  echo "An existing MANUS publisher is already running." >&2
+  echo "Stop it with Ctrl+C before starting the calibration UI." >&2
+  exit 1
+fi
+
+echo "Starting workspace MANUS publisher..."
+"$publisher_binary" --ros-args \
+  -p "load_calibration:=${MANUS_CALIBRATION_LOAD_EXISTING:-false}" \
+  -p "calibration_output_dir:=$calibration_dir" &
+publisher_pid=$!
+sleep 0.5
+if ! kill -0 "$publisher_pid" 2>/dev/null; then
+  wait "$publisher_pid" || true
+  publisher_pid=""
+  echo "MANUS publisher failed to start; check MANUS Core, Dongle, and USB permissions." >&2
+  exit 1
 fi
 
 calibration_topic_ready=false

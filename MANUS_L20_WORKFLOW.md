@@ -56,8 +56,17 @@ paired. Stop any previous simulation or L20 launch first.
 cd '/home/huangzizhe/work/wuji-l20-retarget'
 source tools/setup_xr_env.sh
 
+# Build the MANUS publisher explicitly when its C++ sources changed.
+colcon build --packages-select manus_ros2_msgs manus_ros2 --symlink-install
+source install/setup.bash
+
 ./tools/run_calibration_ui.sh
 ```
+
+The calibration launcher does not build implicitly. For a one-off automatic
+build, set `MANUS_CALIBRATION_AUTO_BUILD=1`. During calibration it does not
+load an existing `.mcal` by default; use
+`MANUS_CALIBRATION_LOAD_EXISTING=true` only when that is intentional.
 
 No `MANUS_SDK_LIBRARY` setting is needed for the checked-out workspace. Only
 set it to override the automatic SDK selection:

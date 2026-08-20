@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <thread>
 #include "rclcpp/qos.hpp"
 #include <chrono>
@@ -201,6 +202,7 @@ void ManusDataPublisher::PublishCallback()
     //Copy data
     m_RawSkeletonMutex.lock();
     std::map <uint32_t, ClientRawSkeleton> t_GloveDataMap = m_GloveDataMap;
+    const uint32_t t_RawSkeletonStreamCount = m_LastRawSkeletonStreamCount;
     m_RawSkeletonMutex.unlock();
 
     m_RawSensorDataMutex.lock();
@@ -272,15 +274,37 @@ void ManusDataPublisher::PublishCallback()
         }
 
         manus_ros2_msgs::msg::ManusGlove t_Msg;
-        t_Msg.glove_id = m_Landscape->gloveDevices.gloves[i].id;
+        t_Msg.glove_id = t_GloveId;
         t_Msg.side = SideToString(m_Landscape->gloveDevices.gloves[i].side);
 
-        if (t_GloveDataMap.find(t_Msg.glove_id) == t_GloveDataMap.end()) {
-            ClientLog::error("Glove data not found for glove_id: {}", t_Msg.glove_id);
+        const auto t_RawSkelIt = t_GloveDataMap.find(t_GloveId);
+        if (t_RawSkelIt == t_GloveDataMap.end()) {
+            const auto t_Now = std::chrono::steady_clock::now();
+            const auto t_LastLogIt = m_LastMissingSkeletonLog.find(t_GloveId);
+            if (t_LastLogIt == m_LastMissingSkeletonLog.end() ||
+                t_Now - t_LastLogIt->second >= std::chrono::seconds(2)) {
+                std::ostringstream t_AvailableIds;
+                bool t_FirstId = true;
+                for (const auto& t_Entry : t_GloveDataMap) {
+                    if (!t_FirstId) {
+                        t_AvailableIds << ", ";
+                    }
+                    t_AvailableIds << t_Entry.first;
+                    t_FirstId = false;
+                }
+                ClientLog::error(
+                    "Raw skeleton data not available for {} glove_id: {} "
+                    "(stream_count={}, cached_ids=[{}])",
+                    t_Side == Side_Right ? "right" : "left",
+                    t_GloveId,
+                    t_RawSkeletonStreamCount,
+                    t_AvailableIds.str());
+                m_LastMissingSkeletonLog[t_GloveId] = t_Now;
+            }
             continue;
         }
 
-        ClientRawSkeleton t_RawSkel = t_GloveDataMap[t_Msg.glove_id];
+        const ClientRawSkeleton& t_RawSkel = t_RawSkelIt->second;
         if(t_RawSkel.info.nodesCount == 0) continue;
 
         t_Msg.raw_node_count = t_RawSkel.info.nodesCount;
@@ -432,23 +456,51 @@ ClientReturnCode ManusDataPublisher::Connect()
 /// The data is not directly passed to the callback, but needs to be retrieved from the SDK for it to be used. This is demonstrated in the function below.
 void ManusDataPublisher::OnRawSkeletonStreamCallback(const SkeletonStreamInfo *const p_RawSkeletonStreamInfo)
 {
-    if (s_Instance) {
+    if (s_Instance == nullptr || p_RawSkeletonStreamInfo == nullptr) {
+        return;
+    }
 
-        s_Instance->m_RawSkeletonMutex.lock();
-        for (uint32_t i = 0; i < p_RawSkeletonStreamInfo->skeletonsCount; i++) {
-            ClientRawSkeleton t_NxtClientRawSkeleton;
-            CoreSdk_GetRawSkeletonInfo(i, &t_NxtClientRawSkeleton.info);
+    std::lock_guard<std::mutex> t_Lock(s_Instance->m_RawSkeletonMutex);
+    s_Instance->m_LastRawSkeletonStreamCount = p_RawSkeletonStreamInfo->skeletonsCount;
 
-            // Retrieves info on the skeletonData, like deviceID and the amount of nodes.
-            t_NxtClientRawSkeleton.nodes.resize(t_NxtClientRawSkeleton.info.nodesCount);
-            t_NxtClientRawSkeleton.info.publishTime = p_RawSkeletonStreamInfo->publishTime;
+    for (uint32_t i = 0; i < p_RawSkeletonStreamInfo->skeletonsCount; i++) {
+        ClientRawSkeleton t_NxtClientRawSkeleton;
+        t_NxtClientRawSkeleton.info = {};
 
-            // Retrieves the skeletonData, which contains the node data.
-            CoreSdk_GetRawSkeletonData(i, t_NxtClientRawSkeleton.nodes.data(), t_NxtClientRawSkeleton.info.nodesCount);
-
-            s_Instance->m_GloveDataMap.insert_or_assign(t_NxtClientRawSkeleton.info.gloveId, t_NxtClientRawSkeleton);
+        const SDKReturnCode t_InfoResult = CoreSdk_GetRawSkeletonInfo(
+            i, &t_NxtClientRawSkeleton.info);
+        if (t_InfoResult != SDKReturnCode::SDKReturnCode_Success) {
+            ClientLog::error(
+                "Failed to get raw skeleton info at index {} (stream_count={}, error={}).",
+                i,
+                p_RawSkeletonStreamInfo->skeletonsCount,
+                static_cast<int32_t>(t_InfoResult));
+            continue;
         }
-        s_Instance->m_RawSkeletonMutex.unlock();
+
+        // Retrieves info on the skeletonData, like deviceID and the amount of nodes.
+        t_NxtClientRawSkeleton.nodes.resize(t_NxtClientRawSkeleton.info.nodesCount);
+        t_NxtClientRawSkeleton.info.publishTime = p_RawSkeletonStreamInfo->publishTime;
+
+        // Retrieves the skeletonData, which contains the node data.
+        const SDKReturnCode t_DataResult = CoreSdk_GetRawSkeletonData(
+            i,
+            t_NxtClientRawSkeleton.nodes.data(),
+            t_NxtClientRawSkeleton.info.nodesCount);
+        if (t_DataResult != SDKReturnCode::SDKReturnCode_Success) {
+            ClientLog::error(
+                "Failed to get raw skeleton data at index {} for glove_id {} "
+                "(nodes={}, error={}).",
+                i,
+                t_NxtClientRawSkeleton.info.gloveId,
+                t_NxtClientRawSkeleton.info.nodesCount,
+                static_cast<int32_t>(t_DataResult));
+            continue;
+        }
+
+        s_Instance->m_GloveDataMap.insert_or_assign(
+            t_NxtClientRawSkeleton.info.gloveId,
+            std::move(t_NxtClientRawSkeleton));
     }
 }
 
@@ -477,6 +529,29 @@ void ManusDataPublisher::OnLandscapeCallback(const Landscape* const p_Landscape)
 	if (s_Instance == nullptr)return;
 
 	Landscape* t_Landscape = new Landscape(*p_Landscape);
+	static std::map<uint32_t, std::string> s_LastLandscapeState;
+	for (size_t i = 0; i < t_Landscape->gloveDevices.gloveCount; ++i) {
+		const auto& t_Glove = t_Landscape->gloveDevices.gloves[i];
+		const std::string t_State =
+			std::to_string(static_cast<int>(t_Glove.side)) + ":" +
+			std::to_string(static_cast<int>(t_Glove.pairedState)) + ":" +
+			std::to_string(static_cast<int>(t_Glove.excluded)) + ":" +
+			std::to_string(t_Glove.dongleID) + ":" +
+			std::to_string(t_Glove.netDeviceID);
+		if (s_LastLandscapeState[t_Glove.id] != t_State) {
+			ClientLog::print(
+				"MANUS glove landscape: id={}, side={}, paired_state={}, excluded={}, "
+				"dongle_id={}, net_device_id={}",
+				t_Glove.id,
+				t_Glove.side == Side_Right ? "Right" :
+					t_Glove.side == Side_Left ? "Left" : "Invalid",
+				static_cast<int>(t_Glove.pairedState),
+				t_Glove.excluded ? 1 : 0,
+				t_Glove.dongleID,
+				t_Glove.netDeviceID);
+			s_LastLandscapeState[t_Glove.id] = t_State;
+		}
+	}
 	s_Instance->m_LandscapeMutex.lock();
 	if (s_Instance->m_NewLandscape != nullptr) delete s_Instance->m_NewLandscape;
 	s_Instance->m_NewLandscape = t_Landscape;

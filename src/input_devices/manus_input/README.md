@@ -65,8 +65,15 @@ To calibrate locally, connect the gloves and run:
 ```bash
 cd /home/huangzizhe/work/wuji-l20-retarget
 source tools/setup_xr_env.sh
+colcon build --packages-select manus_ros2_msgs manus_ros2 --symlink-install
+source install/setup.bash
 ./tools/run_calibration_ui.sh
 ```
+
+The launcher does not rebuild implicitly. Set
+`MANUS_CALIBRATION_AUTO_BUILD=1` for a one-off automatic build. It refreshes
+MANUS device status while Core enumerates the dongle and gloves, and starts
+calibration without loading an old `.mcal` by default.
 
 The Qt tool writes `Calibration_left.mcal` or `Calibration_right.mcal` to the
 MANUS calibration directory. It only produces MANUS `.mcal` files and does not

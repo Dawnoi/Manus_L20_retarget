@@ -607,8 +607,9 @@ class ManusGloveCalibrationPage(QWidget):
             self.bridge_ready = True
             self._send("status")
         elif event == "READY":
-            self.banner.setText("MANUS 标定服务已连接，请选择手套")
-            self._set_notice("info")
+            if not self.active and not self.busy:
+                self.banner.setText("MANUS 标定服务已连接，请选择手套")
+                self._set_notice("info")
         elif event == "GLOVES" and len(fields) >= 5:
             hands: dict[str, tuple[int, int]] = {}
             for hand, id_text, family_text in (("left", fields[1], fields[3]), ("right", fields[2], fields[4])):
@@ -687,16 +688,17 @@ class ManusGloveCalibrationPage(QWidget):
                 self.selected_hand = next(iter(hands))
             elif self.selected_hand not in hands:
                 self.selected_hand = None
-        if not hands:
-            self.banner.setText("未检测到 MANUS 手套，请检查 Dongle 和手套电源")
-            self._set_notice("warning")
-        elif len(hands) == 2:
-            self.banner.setText("左右手套均已连接，请选择本次标定手")
-            self._set_notice("info")
-        else:
-            name = "左手" if "left" in hands else "右手"
-            self.banner.setText(f"已自动识别{name}手套，可以开始标定")
-            self._set_notice("success")
+        if not self.active and not self.busy:
+            if not hands:
+                self.banner.setText("未检测到 MANUS 手套，请检查 Dongle 和手套电源")
+                self._set_notice("warning")
+            elif len(hands) == 2:
+                self.banner.setText("左右手套均已连接，请选择本次标定手")
+                self._set_notice("info")
+            else:
+                name = "左手" if "left" in hands else "右手"
+                self.banner.setText(f"已自动识别{name}手套，可以开始标定")
+                self._set_notice("success")
         self.skeleton.set_selected_hand(self.selected_hand)
         self._sync_controls()
 

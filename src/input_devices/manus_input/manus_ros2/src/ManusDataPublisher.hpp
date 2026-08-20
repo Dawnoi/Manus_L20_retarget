@@ -162,6 +162,8 @@ protected:
     rclcpp::TimerBase::SharedPtr m_PublishTimer;
     
     std::map<uint32_t, int> m_PublishCountMap;
+    std::map<uint32_t, std::chrono::steady_clock::time_point> m_LastMissingSkeletonLog;
+    uint32_t m_LastRawSkeletonStreamCount = 0;
     std::chrono::steady_clock::time_point m_LastLogTime;
 };
 

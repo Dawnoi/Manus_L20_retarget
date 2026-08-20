@@ -25,6 +25,10 @@ def generate_launch_description() -> LaunchDescription:
         "MANUS_LEFT_CALIBRATION",
         default_value=PathJoinSubstitution([manus_calibration_root, "Calibration_left.mcal"]),
     )
+    right_calibration_default = EnvironmentVariable(
+        "MANUS_RIGHT_CALIBRATION",
+        default_value=PathJoinSubstitution([manus_calibration_root, "Calibration_right.mcal"]),
+    )
     local_left_urdf = PathJoinSubstitution(
         [l20_description_share, "urdf", "linkerhand_L20v10.1_left_wuji_compatible.urdf"]
     )
@@ -105,12 +109,7 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("left_calibration_path", default_value=left_calibration_default),
         DeclareLaunchArgument(
             "right_calibration_path",
-            default_value=EnvironmentVariable(
-                "MANUS_RIGHT_CALIBRATION",
-                default_value=PathJoinSubstitution(
-                    [manus_calibration_root, "RightMetaglovePro.mcal"]
-                ),
-            ),
+            default_value=right_calibration_default,
         ),
         DeclareLaunchArgument("mujoco_pythonpath", default_value=EnvironmentVariable("MUJOCO_PYTHONPATH", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages")),
         DeclareLaunchArgument("wuji_pythonpath", default_value=EnvironmentVariable("WUJI_RETARGETING_PYTHONPATH", default_value="")),
