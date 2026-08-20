@@ -124,7 +124,9 @@ class ManusL20MujocoSim(Node):
                         # This display rotation then aligns it with MuJoCo.
                         # MANUS native frame is rotated -90 degrees around X
                         # to match the MuJoCo wrist display frame.
-                        "rotation_xyz": [0.0, 0.0, 0.0] if manus_layout == "l20_native_25" else [0.0, 0.0, -90.0],
+                        # Native-25 data is already in the Wuji wrist frame;
+                        # align only its display frame with the MuJoCo wrist.
+                        "rotation_xyz": [0.0, 0.0, -90.0] if manus_layout == "l20_native_25" else [0.0, 0.0, -90.0],
                         "mirror": [1.0, 1.0, 1.0],
                     },
                     "mediapipe_input": {

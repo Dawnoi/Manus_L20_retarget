@@ -12,7 +12,10 @@ optimizer:
     prefix: ""
     palm: hand_base_link
     fingers: [thumb, index, middle, ring, pinky]
-    link1: [thumb_metacarpals, index_metacarpals, middle_metacarpals, ring_metacarpals, pinky_metacarpals]
+    # Use the CMC roll root for the thumb, matching the validated left-hand
+    # chain. Using thumb_metacarpals skips the CMC base and skews the thumb
+    # frame relative to the wrist.
+    link1: [thumb_metacarpals_base1, index_metacarpals, middle_metacarpals, ring_metacarpals, pinky_metacarpals]
     # Engineering four-point chain: root/CMC, MCP, PIP, TIP. The L20 distal
     # link is mechanically mimicked, so the 21-point DIP slot uses middle.
     pip: [thumb_proximal, index_proximal, middle_proximal, ring_proximal, pinky_proximal]
