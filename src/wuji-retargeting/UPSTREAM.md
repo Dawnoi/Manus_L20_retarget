@@ -28,10 +28,9 @@ full-hand path; no absolute path to the old checkout is needed at runtime.
 repository root are retained as reference snapshots. They are not imported
 by ROS launch files.
 
-The bundled `wuji-description` body assets were imported from official
+The upstream `wuji-description` snapshot from official
 `wuji-technology/wuji-description` release `v2026.8.3`
-(`5e87c436c278d4fe54d46e2d86afec3dfdcb28e8`). The repository contains the
-Wuji Hand `hand/body` URDF, MJCF, and meshes needed by the optimizer and
-tuning viewer. Unrelated glove, Hand2, CAD/STEP, and USD assets remain local
-only and are ignored because they add hundreds of megabytes without affecting
-the MANUS L20 runtime.
+(`5e87c436c278d4fe54d46e2d86afec3dfdcb28e8`) is retained under
+`legacy/wuji_tools/wuji-description/` for reference. It is not installed or
+loaded by the MANUS-L20 package; all active FK/IK initialization requires the
+configured L20 URDF.

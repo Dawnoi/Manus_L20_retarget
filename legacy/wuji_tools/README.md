@@ -7,6 +7,8 @@ MANUS-to-L20 runtime:
 - `viz/tuning_viewer.py`: the standalone upstream tuning viewer;
 - `viz/config_watcher.py`, `viz/hud.py`, and `viz/param_map.py`: tuning UI
   support modules.
+- `wuji-description/`: the upstream Wuji hand model retained for reference;
+  the active package uses the configured L20 URDF exclusively.
 
 The active package keeps only `AdaptiveOptimizerAnalytical` and
 `viz/skeleton_drawer.py`.

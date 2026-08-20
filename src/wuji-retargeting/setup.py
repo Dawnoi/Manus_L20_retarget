@@ -6,28 +6,11 @@ package_name = "wuji_retargeting"
 setup(
     name=package_name,
     version="2026.8.3",
-    # Keep description/URDF directories as package data. Some of them contain
-    # __init__.py files upstream, but names such as ``wuji-description`` are
-    # not importable Python package names and confuse colcon's setup.py parser.
     packages=[
         "wuji_retargeting",
         "wuji_retargeting.opt",
         "wuji_retargeting.viz",
     ],
-    package_data={
-        "wuji_retargeting": [
-            "wuji-description/CHANGELOG.md",
-            "wuji-description/LICENSE",
-            "wuji-description/README.md",
-            "wuji-description/hand/body/CMakeLists.txt",
-            "wuji-description/hand/body/package.xml",
-            "wuji-description/hand/body/launch/*",
-            "wuji-description/hand/body/mjcf/*.xml",
-            "wuji-description/hand/body/meshes/*/*.STL",
-            "wuji-description/hand/body/rviz/*",
-            "wuji-description/hand/body/urdf/*.urdf",
-        ],
-    },
     data_files=[
         (
             "share/ament_index/resource_index/packages",
