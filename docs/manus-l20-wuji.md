@@ -1,4 +1,4 @@
-# MANUS To L20 With Wuji Retargeting
+# MANUS 到 L20 的 Wuji 重定向
 
 This integration keeps Wuji's complete `Retargeter` and
 `AdaptiveOptimizerAnalytical` path.  Only the two hardware boundaries are
@@ -8,9 +8,8 @@ replaced:
 MANUS raw_nodes -> semantic 21-point MediaPipe skeleton -> Wuji optimizer -> L20 SDK uint8[20]
 ```
 
-The controller executable is `manus_l20_wuji_controller`.  It receives the
-same `ManusGlove` topics as the existing Wuji-hand controller, but it does not
-use `wujihand_output` and does not run another IK implementation.
+当前控制器入口是 `manus_l20_hybrid_controller`。它接收 MANUS 的
+`ManusGlove` 话题，不依赖旧的 `wujihand_output`，也不再运行另一套 IK。
 
 ## Preconditions
 
@@ -19,8 +18,8 @@ its `mimic` declarations. Pinocchio parses them with
 `use_mimic_joints: true`, so L20's five distal joints share their physical
 source qpos slots rather than being optimized independently.
 
-The dual-hand launch uses these local files automatically. Override the paths
-only when testing another vendor export:
+MuJoCo 和真机 launch 都会根据 `side:=left/right` 自动选择对应文件。只有在测试
+其他 URDF 时才需要覆盖路径：
 
 ```bash
 export L20_LEFT_URDF=/absolute/path/to/other-left.urdf
@@ -59,16 +58,80 @@ Do not globally remove ROS `LD_LIBRARY_PATH` when launching ROS nodes.  That is
 useful only for isolated Pinocchio diagnostics; for the live node, prepend the
 Conda `cmeel` library directory as shown above.
 
-The right hand starts by default:
+## 当前启动入口
+
+所有命令都先执行：
 
 ```bash
-ros2 launch wuji_teleop_bringup manus_l20_wuji.launch.py
+cd /home/huangzizhe/work/wuji-l20-retarget
+source tools/setup_xr_env.sh
+source install/setup.bash
 ```
 
-The right controller publishes `std_msgs/UInt8MultiArray` to `/l20/command`.
-It also publishes the exact flattened `(21, 3)` float32 array passed into the
-Wuji `Retargeter` on `/manus/right/mediapipe_landmarks` (left uses the matching
-left topic).  Record both raw and converted streams before connecting CAN:
+左手 MuJoCo：
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  thumb_sim_mode:=angles
+```
+
+右手 MuJoCo：
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=right \
+  manus_layout:=l20_native_25 \
+  thumb_sim_mode:=angles
+```
+
+左手真机 dry-run（不发送 CAN）：
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=false \
+  l20_can:=can0
+```
+
+右手真机 dry-run（不发送 CAN）：
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=right \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=false \
+  l20_can:=can0
+```
+
+左手真机正式启动（发送 CAN）：
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  l20_can:=can0
+```
+
+右手真机正式启动（发送 CAN）：
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=right \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  l20_can:=can0
+```
+
+确认对应的 dry-run 正常、L20 已固定且急停可用后，才使用正式启动命令。
+`side` 会同时选择对应的 MANUS 标定文件、IK YAML、20 字节 YAML、URDF 和
+`/l20/{side}/...` 话题。真机启动前请确认 CAN 已配置为 `1000000` bitrate。
+
+控制器也会发布传入 Wuji `Retargeter` 的 `(21, 3)` float32 数组。接入 CAN 前可
+记录原始和转换后的数据：
 
 ```bash
 ros2 bag record -o manus_l20_contract \
@@ -80,18 +143,9 @@ The controller logs the first-frame palm width in meters and warns if it is
 outside a broad human-hand range.  Replay this bag and check the converted
 topic against the 21-point order below before enabling the L20 driver.
 
-For a left controller as well, choose a separate driver topic:
-
-```bash
-ros2 launch wuji_teleop_bringup manus_l20_wuji.launch.py left_enabled:=true left_command_topic:=/l20/left/command
-```
-
-Start the LinkerHand CAN/SDK driver separately and configure its command topic
-to match.  Its `safe_command` parameter must exactly match the checked and
-calibrated `safe_command` in the corresponding L20 YAML.  The companion
-`l20_driver` in the MANUS workspace now uses this parameter on `/l20/estop`
-instead of assuming all-zero bytes are safe.  Do the first run with the L20
-secured, low driver speed/torque, and hardware e-stop available.
+真机 launch 已内置控制器、SDK 字节适配器和 `l20_driver`，不需要再启动其他旧的
+双手控制入口或额外的左右手开关参数。
+首次真机测试应使用低速度、低力矩，并固定 L20 后再将硬件开关设为 `true`。
 
 ## MANUS Contract
 

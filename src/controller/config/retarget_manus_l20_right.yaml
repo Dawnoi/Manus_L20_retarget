@@ -106,4 +106,4 @@ retarget:
     pinky: {x: 0.0, y: 0.0, z: -30.0}
   # Global MANUS-to-L20 palm-frame alignment, copied from the validated
   # left-hand calibration.
-  mediapipe_rotation: {x: -12.5, y: -10.0, z: -10.0}
+  mediapipe_rotation: {x: -20.0, y: -15.0, z: -10.0}

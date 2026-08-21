@@ -7,11 +7,12 @@
 MANUS -> Wuji all-finger IK -> L20 bytes -> MuJoCo or CAN L20
 ```
 
-The Qt glove calibration file is loaded automatically by every launch in this
-guide. Its default location is:
+The Qt glove calibration files are loaded automatically by every launch in
+this guide. Their default locations are:
 
 ```text
 src/input_devices/manus_input/manus_ros2/calibration/Calibration_left.mcal
+src/input_devices/manus_input/manus_ros2/calibration/Calibration_right.mcal
 ```
 
 Do not run the Qt calibration UI, MuJoCo simulation, and hardware launch at
@@ -76,10 +77,11 @@ MANUS_SDK_LIBRARY=/absolute/path/to/libManusSDK_Integrated.so \
   ./tools/run_calibration_ui.sh
 ```
 
-In the Qt window, select the left glove, start calibration, complete each
-MANUS prompt, and finish the workflow. The tool writes
-`Calibration_left.mcal` to the default location above. It does not send L20
-motion commands. Close the Qt window before launching simulation or hardware.
+In the Qt window, select the left or right glove, start calibration, complete
+each MANUS prompt, and finish the workflow. The tool writes the corresponding
+`Calibration_left.mcal` or `Calibration_right.mcal` to the default location
+above. It does not send L20 motion commands. Close the Qt window before
+launching simulation or hardware.
 
 To store calibration files elsewhere, set the same environment variable for
 both calibration and launch:
@@ -89,9 +91,9 @@ export MANUS_CALIBRATION_DIR=/absolute/path/to/manus-calibration
 ./tools/run_calibration_ui.sh
 ```
 
-Every launch below then loads
-`$MANUS_CALIBRATION_DIR/Calibration_left.mcal`. `MANUS_LEFT_CALIBRATION` can
-override the left-hand file directly when needed.
+Every launch below then loads the matching file from
+`$MANUS_CALIBRATION_DIR`. `MANUS_LEFT_CALIBRATION` and
+`MANUS_RIGHT_CALIBRATION` can override the two files directly when needed.
 
 ## MuJoCo 仿真
 
@@ -177,10 +179,18 @@ ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
 
 MuJoCo 不会发送 CAN 命令。启动实体 L20 前，请先按 `Ctrl+C` 停止 MuJoCo。
 
-## Real L20 Hardware
+## 真机 L20
 
-Keep the hand clear of people and objects before enabling hardware. First
-check the CAN interface:
+真机启动文件通过 `side:=left` 或 `side:=right` 选择完整链路，会自动切换：
+
+- 对应的 MANUS 标定文件；
+- 对应的 IK 配置和 20 字节映射；
+- 对应的 L20 URDF；
+- 对应的控制器、SDK 字节适配器和 CAN 驱动话题。
+
+默认 `side:=left`，`enable_l20_hardware` 默认是 `false`，因此可以先做不接电机的
+dry-run。确认无误后才允许真正发送 CAN。真机启动前保持手部周围无障碍，并先检查
+CAN 接口：
 
 ```bash
 ip -details link show can0
@@ -196,21 +206,61 @@ sudo /usr/sbin/ip link set can0 up type can bitrate 1000000
 If the interface is already up with a different bitrate, stop every L20
 program first, then configure the interface to the hand's documented bitrate.
 
-Start the real hand only after the MuJoCo result is acceptable:
+左手 dry-run：
 
 ```bash
 cd '/home/huangzizhe/work/wuji-l20-retarget'
 source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=false \
+  l20_can:=can0 \
+  debug_thumb_command:=false
+```
+
+右手 dry-run：
+
+```bash
+cd '/home/huangzizhe/work/wuji-l20-retarget'
+source tools/setup_xr_env.sh
+
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=right \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=false \
+  l20_can:=can0 \
+  debug_thumb_command:=false
+```
+
+确认 dry-run 输出正常、L20 已固定且急停可用后，再将对应命令中的
+`enable_l20_hardware:=false` 改为 `true`。
+
+左手真机：
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=left \
+  manus_layout:=l20_native_25 \
   enable_l20_hardware:=true \
   l20_can:=can0 \
   debug_thumb_command:=false
 ```
 
-This launch uses Wuji IK for all five fingers. Its controller launch explicitly
-disables the command rate limiter.
-For qpos and byte diagnostics, change only the final launch argument:
+右手真机：
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=right \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  l20_can:=can0 \
+  debug_thumb_command:=false
+```
+
+该 launch 使用 Wuji IK 控制五根手指，并显式关闭控制器命令限速器。需要输出 qpos
+和字节诊断时，将最后一个参数改为：
 
 ```bash
 debug_thumb_command:=true
