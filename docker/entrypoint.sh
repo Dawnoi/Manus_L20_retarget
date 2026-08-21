@@ -136,17 +136,6 @@ if [ -f "$MANUS_UDEV" ] && { [ ! -f /etc/udev/rules.d/99-manus-libusb.rules ] ||
     sudo udevadm trigger 2>/dev/null || true
 fi
 
-# Tianji SDK
-TIANJI_DIR="$WS/src/output_devices/tianji_output/tianji_output/_internal/lib"
-if [ -d "$TIANJI_DIR" ] && [ ! -f /usr/local/lib/libMarvinSDK.so ]; then
-    for so in "$TIANJI_DIR"/*.so; do
-        [ -f "$so" ] || continue
-        is_lfs_pointer "$so" && continue
-        sudo cp "$so" /usr/local/lib/
-        NEED_LDCONFIG=true
-    done
-fi
-
 if $NEED_LDCONFIG; then
     sudo ldconfig
 fi
@@ -278,30 +267,6 @@ else
     exit 1
 fi
 
-# In-repo bundled kinematics .so. fx_kine.py loads via ctypes from this exact
-# path; the bug fixed in beddb9c was an off-by-one .gitignore whitelist.
-_KINE_SO=/home/wuji/ros2_ws/src/output_devices/tianji_output/tianji_output/_internal/lib/libKine.so
-if [ ! -f "$_KINE_SO" ]; then
-    echo "  [FAIL] Tianji kine — libKine.so missing at $_KINE_SO" >&2
-    echo "         Check .gitignore whitelist (must keep _internal/lib/*.so)" >&2
-    echo "         and run \`git lfs pull\` on the host." >&2
-    exit 1
-elif is_lfs_pointer "$_KINE_SO"; then
-    echo "  [FAIL] Tianji kine — libKine.so is a Git LFS pointer at $_KINE_SO" >&2
-    echo "         Run on the host: git lfs install && git lfs pull" >&2
-    exit 1
-else
-    echo "  [OK] Tianji kine (libKine.so tracked in repo)"
-fi
-
-# Tianji SDK — Marvin protocol shared library, loaded by the controller.
-if [ -f /usr/local/lib/libMarvinSDK.so ]; then
-    echo "  [OK] Tianji SDK (libMarvinSDK.so)"
-else
-    echo "  [FAIL] Tianji SDK — /usr/local/lib/libMarvinSDK.so missing" >&2
-    exit 1
-fi
-
 # pinocchio — hand IK depends on it via wuji_retargeting. The 3.9.0->4.0.0 bump
 # in Dockerfile §5 fixes the urdfdom soname mismatch. Let Python print the
 # real ImportError on failure (no `2>/dev/null`).
@@ -376,13 +341,8 @@ fi
 
 echo ""
 echo "Launch:"
-echo "  ros2 run wuji_teleop_monitor monitor                      # Monitor GUI — one-click hand teleop (recommended)"
-echo "  ros2 launch wuji_teleop_bringup wuji_teleop_hand.launch.py  # CLI alternative: dual Wuji Hands"
-echo "  ros2 launch camera camera_launch.py                       # Cameras (head stereo + wrist D405)"
-echo ""
-echo "  # Arm teleop — see docs/STEAMVR.md (HTC) or docs/PICO.md (PICO):"
-echo "  #   ros2 launch wuji_teleop_bringup wuji_teleop.launch.py arm_input:=tracker"
-echo "  #   ros2 launch wuji_teleop_bringup pico_teleop.launch.py"
+echo "  ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py  # MuJoCo validation"
+echo "  ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py # L20 CAN path"
 echo "============================================"
 echo ""
 

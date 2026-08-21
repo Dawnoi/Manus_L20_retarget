@@ -193,29 +193,15 @@ class BaseOptimizer(ABC):
         # Extract retarget config
         retarget_config = config.get('retarget', {})
         self.keypoint_layout = str(retarget_config.get('keypoint_layout', 'standard'))
-        if self.keypoint_layout not in (
-            'standard', 'l20_root_mcp', 'l20_cmc_mcp', 'l20_native_25'
-        ):
+        if self.keypoint_layout not in ('standard', 'l20_cmc_mcp'):
             raise ValueError(
-                "retarget.keypoint_layout must be 'standard', 'l20_root_mcp', "
-                "'l20_cmc_mcp', or 'l20_native_25', "
+                "retarget.keypoint_layout must be 'standard' or 'l20_cmc_mcp', "
                 f"got {self.keypoint_layout!r}"
             )
         # The standard Wuji layout is wrist + MCP/PIP/DIP/TIP. L20 uses a
-        # four-point engineering chain: root/MCP/PIP/TIP. Keep the standard
-        # class constants intact for other robots and select the target
-        # semantics per retarget configuration.
-        if self.keypoint_layout == 'l20_root_mcp':
-            # Thumb keeps its original CMC/MCP/IP/TIP interpretation. Long
-            # fingers use root/MCP/PIP/TIP, with the real MCP at the second
-            # point of each chain.
-            self._full_origin_indices = [1, 6, 10, 14, 18]
-            self._root_direction_origins = [1, 6, 10, 14, 18]
-            self._root_direction_targets = [2, 7, 11, 15, 19]
-            self._full_first_indices = [2, 6, 10, 14, 18]
-            self._full_second_indices = [3, 7, 11, 15, 19]
-            self._distal_indices = [3, 7, 11, 15, 19]
-        elif self.keypoint_layout == 'l20_cmc_mcp':
+        # dedicated four-point chain where long-finger slots are
+        # CMC/MCP/PIP/TIP and are populated from MANUS PIP/IP/DIP/TIP.
+        if self.keypoint_layout == 'l20_cmc_mcp':
             # Long-finger slots are MANUS PIP/IP/DIP/TIP, which represent
             # L20 CMC/metacarpals, MCP/proximal, PIP/middle, and TIP. The
             # thumb retains the standard Wuji CMC/MCP/IP/TIP slots.
@@ -528,7 +514,7 @@ class BaseOptimizer(ABC):
 
         Args:
             keypoints: (21, 3) MediaPipe keypoints in meters
-            scaling: Global scaling factor
+            scaling: Global target scale
 
         Returns:
             vectors: (5, 3) tip vectors in cm
@@ -558,8 +544,7 @@ class BaseOptimizer(ABC):
     def _compute_root_pip_vectors(self, keypoints: np.ndarray) -> np.ndarray:
         """Compute the MCP->PIP/root direction vectors for five fingers.
 
-        In the standard layout this is CMC/MCP->PIP. In ``l20_root_mcp`` it is
-        thumb CMC->MCP and long-finger MCP->PIP. In ``l20_cmc_mcp`` long
+        In the standard layout this is CMC/MCP->PIP. In ``l20_cmc_mcp`` long
         fingers use MANUS PIP->IP. Keeping this reference
         independent of ``full_hand_origin`` gives the root-direction objective
         the correct local frame even when the full-hand loss uses wrist-relative
@@ -579,16 +564,16 @@ class BaseOptimizer(ABC):
 
         Args:
             keypoints: (21, 3) MediaPipe keypoints in meters
-            scaling: (5, 3) scaling factors for each finger and segment
+            scaling: (5, 3) target scales for each finger and segment
             origin: ``wrist`` preserves the legacy global-hand loss. ``mcp``
                 compares each finger in its local MCP frame. A five-entry
                 sequence selects the reference independently for
                 thumb/index/middle/ring/pinky.
 
         Returns:
-            vectors: (15, 3) vectors in cm.  Standard layout uses
-                [PIP*5, DIP*5, TIP*5]; ``l20_root_mcp`` uses
-                [MCP*5, PIP*5, TIP*5].
+            vectors: (15, 3) vectors in cm. Standard layout uses
+            [PIP*5, DIP*5, TIP*5]; the L20 layout uses
+            [MCP*5, PIP*5, TIP*5].
         """
         if isinstance(origin, str):
             origin_by_finger = [origin] * 5
@@ -606,9 +591,7 @@ class BaseOptimizer(ABC):
         origins[mcp_mask] = keypoints[self._full_origin_indices][mcp_mask]
 
         first_vectors = (keypoints[self._full_first_indices] - origins) * scaling[:, 0:1]
-
         second_vectors = (keypoints[self._full_second_indices] - origins) * scaling[:, 1:2]
-
         tip_vectors = (keypoints[self.MP_TIP_INDICES] - origins) * scaling[:, 2:3]
 
         # Concatenate and convert to cm

@@ -21,12 +21,6 @@ FINGER_SLOTS = {
     "Pinky": (17, 18, 19, 20),
 }
 
-# L20's engineering four-point chain has a fixed root anchor before the
-# independently controlled MCP. MANUS does not publish a separate CMC point
-# for long fingers, so the first point is synthesized on the wrist->MCP
-# segment. The second point remains the actual MANUS metacarpal/MCP node.
-L20_ROOT_FRACTION = 0.5
-
 # Wuji follows MediaPipe's 21-landmark anatomy.  The thumb is intentionally
 # different from the long fingers: its four slots are CMC/MCP/IP/TIP, while
 # long-finger slots are MCP/PIP/DIP/TIP.  MANUS names the four thumb nodes
@@ -38,25 +32,6 @@ WUJI_21_JOINTS = {
     "Ring": ("MCP", "PIP", "DIP", "TIP"),
     "Pinky": ("MCP", "PIP", "DIP", "TIP"),
 }
-
-# MANUS-native display contract: wrist followed by every reported joint on
-# each finger. Unlike Wuji's 21-point input, long fingers preserve IP and DIP
-# separately. MANUS does not publish an IP node for the thumb.
-NATIVE_MANUS_JOINTS = {
-    "Thumb": ("MCP", "PIP", "DIP", "TIP"),
-    "Index": ("MCP", "PIP", "IP", "DIP", "TIP"),
-    "Middle": ("MCP", "PIP", "IP", "DIP", "TIP"),
-    "Ring": ("MCP", "PIP", "IP", "DIP", "TIP"),
-    "Pinky": ("MCP", "PIP", "IP", "DIP", "TIP"),
-}
-NATIVE_MANUS_SLOTS = {}
-_native_offset = 1
-for _native_chain in FINGER_CHAINS:
-    _native_count = len(NATIVE_MANUS_JOINTS[_native_chain])
-    NATIVE_MANUS_SLOTS[_native_chain] = tuple(
-        range(_native_offset, _native_offset + _native_count)
-    )
-    _native_offset += _native_count
 
 # MetaGlove Pro exposes an extra IP node on the four long fingers.  Wuji's
 # The selected MANUS-to-L20 convention keeps the long-finger DIP point:
@@ -100,14 +75,9 @@ def manus_raw_nodes_to_mediapipe(
     Point order is MediaPipe wrist, then thumb/index/middle/ring/pinky with
     four points each. The thumb slots are ``CMC, MCP, IP, TIP``; the standard
     long-finger slots are ``MCP, PIP, DIP, TIP``. ``metaglove_pro`` maps
-    MANUS's ``MCP, PIP, DIP, TIP`` nodes into those slots. ``l20_root_mcp``
-    instead emits ``root, MCP, PIP, TIP`` for long fingers, where ``root`` is
-    a virtual point between the wrist and the real MANUS MCP. ``l20_cmc_mcp``
+    MANUS's ``MCP, PIP, DIP, TIP`` nodes into those slots. ``l20_cmc_mcp``
     emits ``PIP, IP, DIP, TIP`` for long fingers, so the L20 CMC-to-MCP
-    direction follows the MANUS PIP-to-IP segment. ``l20_native_25`` keeps
-    this companion 21-point array conventional and supplies the complete
-    five-point long-finger contract separately through
-    ``manus_raw_nodes_to_native_manus``. Incomplete,
+    direction follows the MANUS PIP-to-IP segment. Incomplete,
     duplicate, non-finite, or degenerate skeletons raise ``ValueError``;
     callers must drop that frame rather than sending invented zero points to
     the optimizer.
@@ -117,9 +87,7 @@ def manus_raw_nodes_to_mediapipe(
     if layout not in (
         "landmark",
         "metaglove_pro",
-        "l20_root_mcp",
         "l20_cmc_mcp",
-        "l20_native_25",
     ):
         raise ValueError(f"unknown MANUS layout: {layout!r}")
     matrix = TRANSFORMS.get(transform)
@@ -146,23 +114,14 @@ def manus_raw_nodes_to_mediapipe(
     landmarks = np.empty((21, 3), dtype=np.float64)
     for chain, slots in FINGER_SLOTS.items():
         chain_nodes = chains[chain]
-        if layout == "l20_root_mcp" and chain != "Thumb":
-            # The L20 four-finger chain is root/MCP/PIP/TIP. The root is a
-            # geometric reference only; the MCP and PIP remain real MANUS
-            # nodes so their vector directly drives the L20 MCP axes.
-            required = ("MCP", "PIP", "TIP")
-        elif layout == "l20_cmc_mcp" and chain != "Thumb":
+        if layout == "l20_cmc_mcp" and chain != "Thumb":
             # Map MANUS PIP/IP/DIP/TIP to the L20 CMC/MCP/PIP/TIP slots.
-            # The native MANUS MCP remains available to the 25-point display
-            # and palm-frame reference, but is intentionally not an IK input.
+            # The native MANUS MCP remains available to the palm-frame
+            # reference, but is intentionally not an IK input.
             required = ("PIP", "IP", "DIP", "TIP")
         elif layout == "metaglove_pro":
             required = METAGLOVE_PRO_JOINTS[chain]
         else:
-            # l20_native_25 supplies all five long-finger landmarks through
-            # manus_raw_nodes_to_native_manus().  This 21-point companion is
-            # intentionally conventional because it is only consumed by the
-            # unchanged thumb optimizer.
             distal_joint = "DIP" if distal_mode == "dip" else "IP"
             required = ("MCP", "PIP", distal_joint, "TIP")
         missing = [joint for joint in required if joint not in chain_nodes]
@@ -171,25 +130,7 @@ def manus_raw_nodes_to_mediapipe(
                 f"MANUS raw_nodes missing {chain} joints required for MediaPipe "
                 f"conversion: {missing}"
             )
-        if layout == "l20_root_mcp" and chain != "Thumb":
-            mcp = chain_nodes["MCP"]
-            root = hand_root
-            if root is None:
-                # Resolve the fallback hand root before constructing the
-                # virtual point, using the four actual long-finger MCPs.
-                root = np.mean(
-                    [chains[name]["MCP"] for name in ("Index", "Middle", "Ring", "Pinky")],
-                    axis=0,
-                )
-            root = root + L20_ROOT_FRACTION * (mcp - root)
-            landmarks[list(slots)] = [
-                root,
-                chain_nodes["MCP"],
-                chain_nodes["PIP"],
-                chain_nodes["TIP"],
-            ]
-        else:
-            landmarks[list(slots)] = [chain_nodes[joint] for joint in required]
+        landmarks[list(slots)] = [chain_nodes[joint] for joint in required]
 
     # A MANUS Hand/root node is preferred. Some firmware profiles do not send
     # it, where the *native MCP* centroid is a deterministic wrist
@@ -216,45 +157,6 @@ def manus_raw_nodes_to_mediapipe(
     return landmarks @ matrix.T
 
 
-def manus_raw_nodes_to_native_manus(raw_nodes: Iterable[object]) -> np.ndarray:
-    """Return MANUS's complete wrist + five-joint-per-finger skeleton.
-
-    The result is a ``(25, 3)`` array: thumb ``MCP, PIP, DIP, TIP`` and four
-    long fingers ``MCP, PIP, IP, DIP, TIP``. It is for visualization and
-    diagnostics only; it must not be supplied to Wuji's 21-point interface.
-    """
-    chains: dict[str, dict[str, np.ndarray]] = {chain: {} for chain in FINGER_CHAINS}
-    hand_root: np.ndarray | None = None
-    for node in raw_nodes:
-        chain = _canonical_chain(getattr(node, "chain_type", ""))
-        joint = _canonical_joint(getattr(node, "joint_type", ""))
-        position = _node_position(node)
-        if chain == "Hand":
-            if hand_root is None:
-                hand_root = position
-            continue
-        if chain not in chains or joint is None:
-            continue
-        if joint in chains[chain]:
-            raise ValueError(f"duplicate MANUS node for {chain}/{joint}")
-        chains[chain][joint] = position
-
-    landmarks = np.empty((25, 3), dtype=np.float64)
-    for chain, slots in NATIVE_MANUS_SLOTS.items():
-        chain_nodes = chains[chain]
-        joints = NATIVE_MANUS_JOINTS[chain]
-        missing = [joint for joint in joints if joint not in chain_nodes]
-        if missing:
-            raise ValueError(
-                f"MANUS raw_nodes missing native {chain} joints: {missing}"
-            )
-        landmarks[list(slots)] = [chain_nodes[joint] for joint in joints]
-    landmarks[0] = hand_root if hand_root is not None else np.mean(
-        landmarks[[5, 10, 15, 20]], axis=0
-    )
-    return landmarks
-
-
 def manus_raw_nodes_to_palm_frame_reference(
     raw_nodes: Iterable[object],
     *,
@@ -271,8 +173,31 @@ def manus_raw_nodes_to_palm_frame_reference(
     matrix = TRANSFORMS.get(transform)
     if matrix is None:
         raise ValueError(f"unknown MANUS coordinate transform: {transform!r}")
-    native = manus_raw_nodes_to_native_manus(raw_nodes)
-    references = native[[0, 5, 10]].copy()
+    chains: dict[str, dict[str, np.ndarray]] = {chain: {} for chain in FINGER_CHAINS}
+    hand_root: np.ndarray | None = None
+    for node in raw_nodes:
+        chain = _canonical_chain(getattr(node, "chain_type", ""))
+        joint = _canonical_joint(getattr(node, "joint_type", ""))
+        position = _node_position(node)
+        if chain == "Hand":
+            if hand_root is None:
+                hand_root = position
+            continue
+        if chain in chains and joint is not None:
+            if joint in chains[chain]:
+                raise ValueError(f"duplicate MANUS node for {chain}/{joint}")
+            chains[chain][joint] = position
+    if hand_root is None:
+        mcp_points = [chains[name].get("MCP") for name in ("Index", "Middle", "Ring", "Pinky")]
+        if any(point is None for point in mcp_points):
+            raise ValueError("MANUS Hand root and long-finger MCP references are missing")
+        hand_root = np.mean(np.asarray(mcp_points, dtype=np.float64), axis=0)
+    if "MCP" not in chains["Index"] or "MCP" not in chains["Middle"]:
+        raise ValueError("MANUS index and middle MCP references are missing")
+    references = np.asarray(
+        [hand_root, chains["Index"]["MCP"], chains["Middle"]["MCP"]],
+        dtype=np.float64,
+    )
     references -= references[0:1]
     return references @ matrix.T
 

@@ -3,7 +3,7 @@
 Draws four skeleton layers with configurable colors:
 - Native MANUS: semantic MANUS points before Wuji coordinate conversion
 - Input (MediaPipe): Wuji-frame input keypoints
-- Scaled Target: keypoints after segment_scaling applied
+- Target: transformed keypoints used by the L20 IK pipeline
 - Robot FK: actual robot joint positions from forward kinematics
 """
 
@@ -67,21 +67,6 @@ SKELETON_CONNECTIONS = [
     (5, 9), (9, 13), (13, 17),
 ]
 
-# Complete MANUS diagnostic skeleton. Thumb has MCP/PIP/DIP/TIP; long fingers
-# have MCP/PIP/IP/DIP/TIP. The extra IP has no one-to-one L20 task link.
-NATIVE_MANUS_CONNECTIONS = [
-    (0, 1), (1, 2), (2, 3), (3, 4),
-]
-for _start in (5, 10, 15, 20):
-    NATIVE_MANUS_CONNECTIONS.extend([
-        (0, _start),
-        (_start, _start + 1),
-        (_start + 1, _start + 2),
-        (_start + 2, _start + 3),
-        (_start + 3, _start + 4),
-    ])
-NATIVE_MANUS_CONNECTIONS.extend([(5, 10), (10, 15), (15, 20)])
-
 # Finger index ranges for highlight
 FINGER_KEYPOINT_RANGES = {
     "thumb": [1, 2, 3, 4],
@@ -103,15 +88,6 @@ MEDIAPIPE_TO_ROBOT_LINK = {
 
 # Default layer configuration
 DEFAULT_LAYER_CONFIG = {
-        "native_manus": {
-        "enabled": True,
-        "color": [1.0, 0.9, 0.0, 0.90],
-        "line_color": [1.0, 0.9, 0.0, 0.85],
-        "point_size": 0.0045,
-                "line_width": 0.0025,
-        "rotation_xyz": [0.0, 0.0, 0.0],
-        "mirror": [1.0, 1.0, 1.0],
-    },
         "mediapipe_input": {
         "enabled": True,
         "color": [1.0, 0.5, 0.0, 0.6],
@@ -146,7 +122,7 @@ DEFAULT_LAYER_CONFIG = {
 class SkeletonDrawer:
     """Draws multi-layer hand skeletons in a MuJoCo scene.
 
-    Supports four layers (native/input/scaled/FK), each with independent
+    Supports three layers (input/scaled/FK), each with independent
     color and visibility settings driven by YAML configuration.
     """
 
@@ -180,7 +156,7 @@ class SkeletonDrawer:
             viz_config: The 'skeleton' section from tuning_viz.yaml
         """
         self.layer_configs = {}
-        for layer_name in ("native_manus", "mediapipe_input", "scaled_target", "robot_fk"):
+        for layer_name in ("mediapipe_input", "scaled_target", "robot_fk"):
             default = DEFAULT_LAYER_CONFIG[layer_name]
             user = viz_config.get(layer_name, {})
             self.layer_configs[layer_name] = {
@@ -236,8 +212,7 @@ class SkeletonDrawer:
 
         mp_to_robot = {0: palm}
         for k, finger in enumerate(fingers):
-            # L20 configs may use an engineering root/MCP/PIP/TIP chain;
-            # keep the display mapping driven by the configured roles.
+            # Keep the display mapping driven by the configured L20 roles.
             mp_to_robot[1 + 4 * k] = nm("link1", k, finger)
             mp_to_robot[2 + 4 * k] = nm("pip", k, finger)
             mp_to_robot[3 + 4 * k] = nm("dip", k, finger)
@@ -311,14 +286,11 @@ class SkeletonDrawer:
     def draw(
         self,
         scene,
-        native_manus_kp: np.ndarray = None,
         mediapipe_kp: np.ndarray = None,
         scaled_kp: np.ndarray = None,
         scaled_thumb_kp: np.ndarray = None,
         pinch_alphas: np.ndarray = None,
         robot_keypoints: np.ndarray = None,
-        native_target_kp: np.ndarray = None,
-        robot_native_kp: np.ndarray = None,
     ):
         """Draw all enabled skeleton layers.
 
@@ -326,36 +298,15 @@ class SkeletonDrawer:
 
         Args:
             scene: MuJoCo scene (viewer.user_scn)
-            native_manus_kp: (25, 3) complete MANUS skeleton in wrist-relative
-                coordinates: thumb has four and long fingers have five points
             mediapipe_kp: (21, 3) Wuji-frame input keypoints
             scaled_kp: (21, 3) scaled keypoints in wrist frame
             scaled_thumb_kp: optional extended thumb chain in wrist frame
             pinch_alphas: (5,) alpha values per finger
-            native_target_kp: optional fixed-length L20 native (25, 3) target
-            robot_native_kp: optional L20 FK native (25, 3) world positions
         """
         scene.ngeom = 0
         wrist_pos, wrist_rot = self.get_wrist_transform()
 
-        # Layer 1: native MANUS coordinates (yellow). This is intentionally
-        # not transformed into the Wuji hand frame, so frame disagreements
-        # remain visible instead of being hidden by the retargeter.
-        if native_manus_kp is not None and self.layer_configs["native_manus"]["enabled"]:
-            cfg = self.layer_configs["native_manus"]
-            # Native MANUS points are only rotated for visualization. The
-            # values sent to Wuji remain untouched in the controller.
-            display_kp = native_manus_kp * cfg["mirror"]
-            display_kp = display_kp @ cfg["rotation"].T
-            world_kp = (display_kp @ wrist_rot.T) + wrist_pos
-            if self.draw_skeleton_lines:
-                self._draw_lines(
-                    scene, world_kp, cfg["line_color"], cfg["line_width"],
-                    NATIVE_MANUS_CONNECTIONS,
-                )
-            self._draw_points(scene, world_kp, cfg["color"], cfg["point_size"])
-
-        # Layer 2: Wuji-frame input (orange)
+        # Layer 1: Wuji-frame input (orange)
         if mediapipe_kp is not None and self.layer_configs["mediapipe_input"]["enabled"]:
             world_kp = (mediapipe_kp @ wrist_rot.T) + wrist_pos
             cfg = self.layer_configs["mediapipe_input"]
@@ -363,45 +314,8 @@ class SkeletonDrawer:
                 self._draw_lines(scene, world_kp, cfg["line_color"], cfg["line_width"])
             self._draw_points(scene, world_kp, cfg["color"], cfg["point_size"])
 
-        # Layer 3: Scaled target (cyan). Native-25 mode uses the same layer
-        # style but preserves the five-point long-finger topology.
-        if native_target_kp is not None and self.layer_configs["scaled_target"]["enabled"]:
-            cfg = self.layer_configs["scaled_target"]
-            target = np.asarray(native_target_kp, dtype=np.float64)
-            if target.shape != (25, 3):
-                raise ValueError(f"native_target_kp must have shape (25, 3), got {target.shape}")
-            # Match the established L20 display path: the long fingers use
-            # the processed native-25 target, while the coupled thumb is
-            # drawn from the actual L20 FK chain below.
-            target_connections = NATIVE_MANUS_CONNECTIONS
-            if scaled_thumb_kp is not None:
-                target = target.copy()
-                target[1:5] = np.nan
-                thumb_indices = {1, 2, 3, 4}
-                target_connections = [
-                    conn for conn in NATIVE_MANUS_CONNECTIONS
-                    if conn[0] not in thumb_indices and conn[1] not in thumb_indices
-                ]
-            world_kp = (target @ wrist_rot.T) + wrist_pos
-            if self.draw_skeleton_lines:
-                self._draw_lines(
-                    scene, world_kp, cfg["line_color"], cfg["line_width"],
-                    target_connections,
-                )
-            self._draw_points(scene, world_kp, cfg["color"], cfg["point_size"])
-            if scaled_thumb_kp is not None:
-                thumb_world_kp = (scaled_thumb_kp @ wrist_rot.T) + wrist_pos
-                thumb_connections = [(i, i + 1) for i in range(len(thumb_world_kp) - 1)]
-                if self.draw_skeleton_lines:
-                    self._draw_lines(
-                        scene,
-                        thumb_world_kp,
-                        cfg["line_color"],
-                        cfg["line_width"],
-                        thumb_connections,
-                    )
-                self._draw_points(scene, thumb_world_kp, cfg["color"], cfg["point_size"])
-        elif scaled_kp is not None and self.layer_configs["scaled_target"]["enabled"]:
+        # Layer 2: Scaled target (cyan)
+        if scaled_kp is not None and self.layer_configs["scaled_target"]["enabled"]:
             world_kp = (scaled_kp @ wrist_rot.T) + wrist_pos
             cfg = self.layer_configs["scaled_target"]
             if scaled_thumb_kp is not None:
@@ -438,13 +352,12 @@ class SkeletonDrawer:
                     )
                 self._draw_points(scene, thumb_world_kp, cfg["color"], cfg["point_size"])
 
-        # Layer 4: Robot FK (white)
+        # Layer 3: Robot FK (white)
         if self.layer_configs["robot_fk"]["enabled"]:
-            native_robot = robot_native_kp is not None
             robot_kp = (
                 self.get_robot_keypoints()
-                if robot_keypoints is None and not native_robot
-                else np.asarray(robot_native_kp if native_robot else robot_keypoints, dtype=np.float64)
+                if robot_keypoints is None
+                else np.asarray(robot_keypoints, dtype=np.float64)
             )
             cfg = self.layer_configs["robot_fk"]
             if self.draw_skeleton_lines:
@@ -453,7 +366,7 @@ class SkeletonDrawer:
                     robot_kp,
                     cfg["line_color"],
                     cfg["line_width"],
-                    NATIVE_MANUS_CONNECTIONS if native_robot else SKELETON_CONNECTIONS,
+                    SKELETON_CONNECTIONS,
                 )
             self._draw_points(scene, robot_kp, cfg["color"], cfg["point_size"])
 

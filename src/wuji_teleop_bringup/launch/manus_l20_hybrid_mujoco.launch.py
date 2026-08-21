@@ -84,6 +84,7 @@ def generate_launch_description() -> LaunchDescription:
                 "--manus-layout", LaunchConfiguration("manus_layout"),
                 "--filter-alpha", LaunchConfiguration("filter_alpha"),
                 "--thumb-sim-mode", LaunchConfiguration("thumb_sim_mode"),
+                "--debug-long-fingers", LaunchConfiguration("debug_long_fingers"),
             ],
         )
 
@@ -93,11 +94,12 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("frame", default_value="body"),
         DeclareLaunchArgument(
             "manus_layout",
-            default_value="l20_root_mcp",
-            choices=("landmark", "metaglove_pro", "l20_root_mcp", "l20_cmc_mcp", "l20_native_25"),
+            default_value="l20_cmc_mcp",
+            choices=("landmark", "metaglove_pro", "l20_cmc_mcp"),
         ),
         DeclareLaunchArgument("filter_alpha", default_value="1.0"),
         DeclareLaunchArgument("thumb_sim_mode", default_value="angles"),
+        DeclareLaunchArgument("debug_long_fingers", default_value="false"),
         DeclareLaunchArgument(
             "l20_left_urdf",
             default_value=EnvironmentVariable("L20_LEFT_URDF", default_value=local_left_urdf),

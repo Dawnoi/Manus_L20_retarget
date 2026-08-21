@@ -6,7 +6,6 @@ import pytest
 from controller.manus_landmarks import (
     WUJI_21_JOINTS,
     manus_raw_nodes_to_mediapipe,
-    manus_raw_nodes_to_native_manus,
     manus_raw_nodes_to_palm_frame_reference,
 )
 
@@ -66,18 +65,6 @@ def test_metaglove_pro_uses_mcp_pip_dip_tip_for_long_fingers():
     np.testing.assert_allclose(landmarks[2], [0.00, 0.02, 0.0])
 
 
-def test_l20_root_mcp_places_manus_mcp_at_second_long_finger_slot():
-    landmarks = manus_raw_nodes_to_mediapipe(
-        _complete_nodes(), transform="identity", layout="l20_root_mcp"
-    )
-    # The virtual root lies halfway between the hand root and MANUS MCP.
-    np.testing.assert_allclose(landmarks[5], [0.01, 0.00, 0.0])
-    # The second point is the actual MANUS MCP; the next two are PIP and TIP.
-    np.testing.assert_allclose(landmarks[6], [0.02, 0.00, 0.0])
-    np.testing.assert_allclose(landmarks[7], [0.02, 0.02, 0.0])
-    np.testing.assert_allclose(landmarks[8], [0.02, 0.07, 0.0])
-
-
 def test_l20_cmc_mcp_uses_manus_pip_ip_dip_tip_for_long_fingers():
     landmarks = manus_raw_nodes_to_mediapipe(
         _complete_nodes(), transform="identity", layout="l20_cmc_mcp"
@@ -93,25 +80,6 @@ def test_l20_cmc_mcp_uses_manus_pip_ip_dip_tip_for_long_fingers():
     np.testing.assert_allclose(landmarks[2], [0.0, 0.02, 0.0])
 
 
-def test_l20_native_25_keeps_standard_21_companion_for_thumb_pipeline():
-    landmarks = manus_raw_nodes_to_mediapipe(
-        _complete_nodes(), transform="identity", layout="l20_native_25"
-    )
-    # Native five-point long-finger data is supplied through the separate
-    # 25-point contract. The accompanying 21-point array remains conventional
-    # so it cannot alter the calibrated thumb optimizer semantics.
-    np.testing.assert_allclose(landmarks[5], [0.02, 0.00, 0.0])
-    np.testing.assert_allclose(landmarks[6], [0.02, 0.02, 0.0])
-    np.testing.assert_allclose(landmarks[7], [0.02, 0.05, 0.0])
-    np.testing.assert_allclose(landmarks[8], [0.02, 0.07, 0.0])
-
-
-def test_native_manus_view_preserves_both_ip_and_dip():
-    landmarks = manus_raw_nodes_to_native_manus(_complete_nodes())
-    assert landmarks.shape == (25, 3)
-    # Thumb has no IP and occupies 1..4; index occupies 5..9.
-    np.testing.assert_allclose(landmarks[7], [0.02, 0.04, 0.0])
-    np.testing.assert_allclose(landmarks[8], [0.02, 0.05, 0.0])
 
 
 def test_palm_frame_reference_uses_native_mcp_not_layout_slots():

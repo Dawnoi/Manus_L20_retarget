@@ -8,9 +8,9 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)  [![Release](https://img.shields.io/github/v/release/wuji-technology/wuji-hand-teleop)](https://github.com/wuji-technology/wuji-hand-teleop/releases)
 
-ROS2 teleoperation for **Wuji Hand**, driven by the **[Wuji Glove](https://pypi.org/project/wuji-sdk/)**. This README is the one-page path from a fresh Ubuntu host to **dual hands moving live**, with **one-click launch through the Monitor GUI**. Hand-pose retargeting is the open-source **[wuji-retargeting](https://github.com/wuji-technology/wuji-retargeting)** algorithm; the ROS2 driver is the open-source **[wujihandros2](https://github.com/wuji-technology/wujihandros2)**.
+ROS2 teleoperation for **MANUS Glove -> LinkerHand L20**. The active path uses the vendored **[wuji-retargeting](https://github.com/wuji-technology/wuji-retargeting)** optimizer and publishes L20 command bytes for MuJoCo or CAN hardware. See [MANUS_L20_WORKFLOW.md](MANUS_L20_WORKFLOW.md) for the supported workflow.
 
-> **Adding arm teleop?** Get the hand pipeline running first, then follow [`docs/STEAMVR.md`](docs/STEAMVR.md) for the HTC Vive Tracker path or [`docs/PICO.md`](docs/PICO.md) for the PICO 4 VR path. Both extend the same image — no rebuild — and the Tianji-arm controllers under `src/output_devices/tianji_output/` (HTC) and `src/output_devices/tianji_world_output/` (PICO) plug in via the topics documented in [Appendix → Custom Input Device](#custom-input-device).
+> **Supported workflow:** Run the MANUS-L20 MuJoCo path first, then enable the L20 CAN driver only after the pose and command mapping have been checked.
 
 [![Teleop Demo](docs/images/dataflow.png)](docs/teleop-demo.mp4)
 
@@ -25,7 +25,6 @@ Click the image above to download the demo video.
 - [Quick Start (Docker)](#quick-start-docker) — the only supported deployment, ~10 min from clone to running hands
 - [Hardware Configuration](#hardware-configuration) — hand-side setup
 - [Running](#running) — Monitor + brake / camera helper UIs
-- [Adding arm teleop](#adding-arm-teleop) — pointers to `docs/STEAMVR.md` / `docs/PICO.md`
 - [Docker Daily Operations](#docker-daily-operations) — lifecycle, debugging, camera setup
 - [System Architecture](#system-architecture)
 - [Output](#output)
@@ -35,7 +34,7 @@ Click the image above to download the demo video.
 - [Appendix](#appendix)
   - [Node Reference](#node-reference)
   - [Topic Interface](#topic-interface)
-  - [Custom Input Device](#custom-input-device)
+  - [L20 Command Path](#l20-command-path)
   - [Configuration Files Summary](#configuration-files-summary)
   - [Hardware BOM](#hardware-bom)
   - [Documentation Index](#documentation-index)
@@ -50,21 +49,19 @@ wuji-hand-teleop/
 │   ├── wuji_teleop_bringup/       // Launch files for various teleoperation modes
 │   │   └── launch/
 │   ├── wuji_teleop_monitor/       // Monitor GUI for device monitoring and one-click launch
-│   ├── controller/                // Wuji Hand controller (Tianji Arm controller also lives here — see docs/STEAMVR.md / docs/PICO.md)
+│   ├── controller/                // MANUS-L20 retargeting and command mapping
 │   ├── input_devices/             // Input device packages
 │   │   ├── wuji_glove/            //   Wuji Glove (default hand input, UDP via wuji-sdk)
 │   │   ├── openvr_input/          //   HTC Vive Tracker — arm input, see docs/STEAMVR.md
 │   │   ├── pico_input/            //   PICO 4 — arm input, see docs/PICO.md
 │   │   │   └── vendor/            //     Vendored XRoboToolkit sources (Apache-2.0 / MIT)
 │   │   └── manus_input/           //   MANUS Glove (community-supported, feature-frozen — see package README)
-│   ├── output_devices/            // Output device packages
-│   │   ├── wujihand_output/       //   Wuji Hand controller with IK
-│   │   ├── tianji_output/         //   Tianji Arm controller (HTC / SteamVR path)
-│   │   └── tianji_world_output/   //   Tianji Arm controller (PICO / world frame)
+│   ├── l20_driver/                // LinkerHand L20 CAN/SDK driver
+│   ├── l20_description/           // LinkerHand L20 URDF and meshes
+│   ├── wuji-retargeting/          // Vendored Wuji analytical optimizer
 │   ├── camera/                    // Cameras: HBVCAM stereo (head) + RealSense D405 (wrists)
 │   ├── wujihandros2/              // Wuji Hand ROS2 driver (submodule, ships wuji-description)
-│   ├── wuji-retargeting/          // Hand-pose retargeting algorithm (submodule, pip-installed)
-│   └── wujihand_urdf/             // URDF models for RViz visualization
+│   └── wuji_teleop_bringup/       // MANUS-L20 MuJoCo and hardware launch files
 ├── docker/                        // Docker deployment files
 │   └── prebuilt/                  //   PC-Service .deb (Git LFS)
 ├── docs/                          // Guides, images, and demo videos
@@ -74,7 +71,7 @@ wuji-hand-teleop/
 
 ## Quick Start (Docker)
 
-**Docker is the only supported deployment path.** ROS 2 Humble + every SDK is pre-installed in the image, host source is bind-mounted at `src/`, calibration files mount from `~/.wuji/`. The seven steps below get you from a fresh Ubuntu host to **dual Wuji Hands running via the Monitor GUI**. Arm teleop is layered on top later — see [Adding arm teleop](#adding-arm-teleop).
+**Docker is the supported deployment path.** ROS 2 Humble and the runtime dependencies are pre-installed in the image. The supported application path is documented in [MANUS_L20_WORKFLOW.md](MANUS_L20_WORKFLOW.md).
 
 > **No bare-metal install instructions are maintained.** If you need to install everything natively (unsupported), [`docker/Dockerfile`](docker/Dockerfile) is the canonical recipe — every apt package, pip pin, and SDK version we ship is listed there in build order. You're on your own for version conflicts; the maintainers test only the Docker path.
 
@@ -89,8 +86,6 @@ Ubuntu 22.04 LTS, x86_64. The Docker image ships ROS 2, Python deps, vendor SDKs
   ```
 - **Docker CE + Compose plugin** — see Step 1 below. Ubuntu's stock `docker.io` does not ship `docker compose`.
 - **Wuji Studio 5.18** — required for Wuji Glove (the default hand input). Studio writes calibration to `~/.wuji/sdk/params/<SN>.toml`; `docker-compose.yml` bind-mounts `~/.wuji/` into the container. Download: <https://docs.wuji.tech/docs/en/wuji-studio/latest/>.
-
-Arm teleop is layered on top later (see [Adding arm teleop](#adding-arm-teleop)) — its host-side runtime (SteamVR for HTC Tracker, ADB for PICO) is covered in those per-device guides.
 
 ### 1. Install Docker
 
@@ -161,28 +156,16 @@ Download [Wuji Studio 5.18](https://docs.wuji.tech/docs/en/wuji-studio/latest/) 
 
 The repo tracks `<file>.yaml.template` files only. On first container start, `docker/entrypoint.sh` copies each missing `<file>.yaml` from its `.template` sibling so a fresh checkout is one `docker compose up` away from a default-placeholder config. Edit the seeded `<file>.yaml` files with real SNs / IPs; they're gitignored so real values never enter the public repo and `git pull` never conflicts with your edits.
 
-The Monitor GUI's **Scan SNs** button (see §7) automates this for the Wuji Glove and Wuji Hand — it writes directly into the same `<file>.yaml` paths the launch helpers read. Manual editing is documented here as the fallback.
+The MANUS-L20 launch files load calibration and runtime paths directly from the
+workspace. The supported setup is documented in [MANUS_L20_WORKFLOW.md](MANUS_L20_WORKFLOW.md).
 
 ```bash
-# a. Wuji Glove SNs — find them via:
-python3 -c "from wuji_sdk import SdkManager
-for d in SdkManager.instance().scan():
-    print(d.sn, d.address, d.transport_type)"
-
-# edit src/input_devices/wuji_glove/config/wuji_glove.yaml:
-#   left_glove:  { serial_number: "WG1JA...", device_name: "left_glove" }
-#   right_glove: { serial_number: "WG1KA...", device_name: "right_glove" }
-
-# b. Wuji Hand SNs — find them via:
-lsusb -v -d 0483:2000 | grep iSerial
-
-# edit src/output_devices/wujihand_output/config/wujihand_ik.yaml:
-#   left_hand:  serial_number: "YOUR_LEFT_HAND_SERIAL"
-#   right_hand: serial_number: "YOUR_RIGHT_HAND_SERIAL"
-#   (input_source defaults to "wuji_glove" — no change needed.)
+# Generate the MANUS calibration file:
+./tools/run_calibration_ui.sh
 ```
 
-Same template-seeded convention applies to `openvr_input.yaml` (HTC tracker SNs), `pico_input.yaml` (PICO Motion Tracker SNs), and `camera_config.yaml` (D405 wrist serials).
+The default left calibration path is
+`src/input_devices/manus_input/manus_ros2/calibration/Calibration_left.mcal`.
 
 YAML edits land directly on the host filesystem via the `src/` bind-mount and are live thanks to `colcon build --symlink-install`. If you add a brand-new `.template` after the first build, rerun `colcon build --symlink-install` inside the container so the install/share/ symlink picks up the new file.
 
@@ -241,18 +224,7 @@ ros2 topic hz /left_hand/joint_commands    # target ~120 Hz, sourced from Wuji G
 ros2 topic hz /right_hand/joint_commands
 ```
 
-For Docker lifecycle (up/down/stop/start, rebuilds, debugging, camera setup), see [Docker Daily Operations](#docker-daily-operations). To extend to dual-arm teleop, see [Adding arm teleop](#adding-arm-teleop).
-
-## Adding arm teleop
-
-After Quick Start you have dual Wuji Hands moving live, driven by Wuji Gloves and launched from the Monitor GUI. To extend to **dual-arm + hand** teleoperation, follow one of the per-device guides below:
-
-- **HTC Vive Tracker** (recommended) — outside-in 6-DoF via SteamVR base stations and trackers. Full setup: [`docs/STEAMVR.md`](docs/STEAMVR.md).
-- **PICO 4 + Motion Trackers** (VR alternative) — headset-based tracking, optional H.264 stereo video back to the headset. Full setup: [`docs/PICO.md`](docs/PICO.md).
-
-The Tianji-arm controllers live under `src/output_devices/tianji_output/` (HTC path) and `src/output_devices/tianji_world_output/` (PICO path); both guides cover their launch flows once the input device is set up. The topic interface for plugging in a custom arm input is in [Appendix → Custom Input Device](#custom-input-device).
-
-Once the arm input device is configured, the `monitor` UI is the recommended entry point: pick `Hand + Arm (HTC Tracker)` or `Hand + Arm (PICO 4)` from the preset dropdown and click **Start Teleop**. The HTC preset runs `wuji_teleop.launch.py enable_arm:=true arm_input:=tracker`; the PICO preset runs `pico_teleop.launch.py enable_robot:=true` (PICO has its own launch file because it uses a different arm controller — see [Appendix → Custom Input Device](#custom-input-device)).
+For Docker lifecycle (up/down/stop/start and rebuilds), see [Docker Daily Operations](#docker-daily-operations).
 
 ## Hardware Configuration
 
@@ -264,54 +236,26 @@ Before running teleoperation, set up the serial numbers and configuration for yo
 cd ~/ros2_ws/src/wuji-hand-teleop
 ```
 
-### 3.1 Wuji Hand Serial Numbers
+### 3.1 MANUS Glove input
 
-> **Firmware requirement**: Wuji Hand firmware v1.2.1 or later is recommended. To upgrade firmware, see [wujihand-upgrader](https://github.com/wuji-technology/wujihand-upgrader).
+The MANUS publisher is started by the MANUS-L20 launch files and publishes
+`manus_ros2_msgs/ManusGlove` messages. Its calibration file is loaded from
+`src/input_devices/manus_input/manus_ros2/calibration/Calibration_left.mcal`
+by default. See [MANUS_L20_WORKFLOW.md](MANUS_L20_WORKFLOW.md) for calibration
+and launch commands.
 
-Find your hand serial numbers:
+### 3.2 L20 command mapping
 
-```bash
-lsusb -v -d 0483:2000 | grep iSerial
+Configure the L20 byte mapping and conservative safety envelope in:
+
+```text
+src/controller/config/l20_command_left.yaml
+src/controller/config/l20_command_right.yaml
 ```
 
-Edit `src/output_devices/wujihand_output/config/wujihand_ik.yaml`:
-
-```yaml
-left_hand:
-  serial_number: "YOUR_LEFT_HAND_SERIAL"    # Replace with your serial, or null to disable
-  name: "left_hand"
-
-right_hand:
-  serial_number: "YOUR_RIGHT_HAND_SERIAL"   # Replace with your serial, or null to disable
-  name: "right_hand"
-```
-
-> **Tip**: If you only have one hand, set the other's `serial_number` to `null` to disable it.
-
-### 3.2 Wuji Glove (default hand input)
-
-The hand input source is set by a single line in `src/output_devices/wujihand_output/config/wujihand_ik.yaml`:
-
-```yaml
-input_source: "wuji_glove"   # default and only advertised path.
-```
-
-**Wuji Glove setup:**
-
-1. **Calibrate with Wuji Studio 5.18** — download from [docs.wuji.tech/docs/en/wuji-studio/latest/](https://docs.wuji.tech/docs/en/wuji-studio/latest/). Studio writes calibration to `~/.wuji/sdk/params/<SN>.toml`; `docker-compose.yml` bind-mounts `~/.wuji/` into the container.
-2. **Find your glove serial numbers:**
-   ```bash
-   python3 -c "from wuji_sdk import SdkManager
-   for d in SdkManager.instance().scan():
-       print(d.sn, d.address, d.transport_type)"
-   ```
-3. **Bind serials per side** in `src/input_devices/wuji_glove/config/wuji_glove.yaml`:
-   ```yaml
-   left_glove:  { serial_number: "WG1JA...", device_name: "left_glove" }
-   right_glove: { serial_number: "WG1KA...", device_name: "right_glove" }
-   ```
-
-Joint angles are produced by Wuji's open-source retargeting algorithm ([wuji-retargeting](https://github.com/wuji-technology/wuji-retargeting)); per-side parameters live in `src/output_devices/wujihand_output/config/retarget_wuji_glove_{left,right}.yaml`.
+The controller maps Wuji qpos to 20-byte L20 commands, applies command bounds
+and rate limiting, and moves toward the configured `safe_command` after a
+MANUS timeout.
 
 ### 3.3 Camera System
 
@@ -353,9 +297,10 @@ cameras:
 
 ### 3.4 Hand Retargeting (advanced)
 
-All hands use Wuji's open-source [**wuji-retargeting**](https://github.com/wuji-technology/wuji-retargeting) algorithm — MediaPipe-21 keypoints → Wuji Hand joint angles via NLOPT. Per-device parameters live at `src/output_devices/wujihand_output/config/`:
+The MANUS-L20 path uses Wuji's open-source [**wuji-retargeting**](https://github.com/wuji-technology/wuji-retargeting) algorithm — MANUS landmarks -> L20 joint positions via Pinocchio and NLopt. Per-side parameters live at `src/controller/config/`:
 
-- **Wuji Glove**: `retarget_wuji_glove_{left,right}.yaml`
+- **L20 retargeting**: `retarget_manus_l20_{left,right}.yaml`
+- **L20 command bytes**: `l20_command_{left,right}.yaml`
 
 #### Tunable ROS2 parameters
 
@@ -364,7 +309,7 @@ All hands use Wuji's open-source [**wuji-retargeting**](https://github.com/wuji-
 | `wujihand_controller` | `control_rate` | 120 Hz | Match hardware refresh |
 | `wujihand_controller` | `nlopt_max_eval` | 25 | Override the wuji_retargeting NLOPT cap (library default 50). Lower = faster; raise toward 50 if pinch / extreme-pose accuracy regresses. `0` keeps the library default. |
 
-Arm-side tunables (`tianji_arm_controller`, `tianji_world_output_node`) are documented in [`docs/STEAMVR.md`](docs/STEAMVR.md) and [`docs/PICO.md`](docs/PICO.md) respectively.
+Hardware and MuJoCo launch parameters are documented in [MANUS_L20_WORKFLOW.md](MANUS_L20_WORKFLOW.md).
 
 Override at launch/startup (parameters are read once at node initialization):
 
@@ -590,8 +535,9 @@ graph TD
 
     CL --> WH_L["Wuji Hand left<br/>(Hardware)"]
     CR --> WH_R["Wuji Hand right<br/>(Hardware)"]
-    TFN -->|"lookup_transform()"| TO["tianji_output<br/>(TF query)"]
-    TO --> TA["Tianji Arm<br/>(Hardware)"]
+    L20C["manus_l20_wuji_controller"] --> CMD["/l20/{side}/command<br/>UInt8MultiArray[20]"]
+    CMD --> DRIVER["l20_driver"]
+    DRIVER --> L20["LinkerHand L20<br/>(MuJoCo or CAN)"]
 ```
 
 **Hand controllers run as two independent processes** (one per side) for multi-core parallelism. Each connects in-process via `wuji_sdk` UDP and subscribes to the hand-skeleton stream — no intermediate ROS2 topic. Each runs its own retarget + IK on its own GIL.
@@ -706,25 +652,30 @@ If you find this project useful, please consider citing it:
 
 > For a complete list of all active topics, run `ros2 topic list` after launch.
 
-### Custom Input Device
+### L20 Command Path
 
-**Hand control** — the supported integration path is to write a thin Python publisher that talks to your hardware and feeds joint targets straight to the hands. `src/output_devices/wujihand_output/wujihand_controller.py` is the reference: it dispatches on `wujihand_ik.yaml::input_source`, runs retargeting in-process, and publishes `/left_hand/joint_commands` + `/right_hand/joint_commands` (`sensor_msgs/JointState`). To plug in custom hand input, either (a) add a new `input_source` branch that owns its own SDK loop, or (b) publish `JointState` directly to the topics above and bypass the controller. The community-supported MANUS package under `src/input_devices/manus_input/` is a working reference for the per-topic bridge pattern.
+The active command path is:
 
-**Arm control** — two options depending on which output package you use:
+```text
+/manus_glove_0 or /manus_glove_1
+  -> controller/manus_l20_wuji_node.py
+  -> /l20/left/command or /l20/right/command
+  -> l20_driver
+  -> MuJoCo or CAN hardware
+```
 
-- **TF mode** (for `tianji_output` / SteamVR): publish TF transforms to `left_wrist` / `right_wrist` / `chest` frames
-- **Topic mode** (for `tianji_world_output` / PICO): publish `PoseStamped` to `/left_arm_target_pose` (frame: `world_left`) and `/right_arm_target_pose` (frame: `world_right`). These are chest-frame poses — `pico_input` converts from world coordinates internally. If building a custom input, you need to transform your world-frame pose into the `world_left`/`world_right` chest frame before publishing. See `tianji_world_output/transform_utils.py` for coordinate transform utilities.
+Use [docs/manus-l20-wuji.md](docs/manus-l20-wuji.md) for the message contract
+and [MANUS_L20_WORKFLOW.md](MANUS_L20_WORKFLOW.md) for the operator workflow.
 
 ### Configuration Files Summary
 
 | Config | File Path |
 |--------|-----------|
-| Wuji Hand serials | `src/output_devices/wujihand_output/config/wujihand_ik.yaml` |
-| Wuji Glove serials | `src/input_devices/wuji_glove/config/wuji_glove.yaml` |
-| Hand retargeting | `src/output_devices/wujihand_output/config/retarget_wuji_glove_{left,right}.yaml` |
-| HTC Tracker serials | `src/input_devices/openvr_input/config/openvr_input.yaml` |
-| Camera serials | `src/camera/config/camera_config.yaml` |
-| Tianji Arm IP | `src/output_devices/tianji_output/tianji_output/config/tianji_output.yaml` |
+| MANUS calibration | `src/input_devices/manus_input/manus_ros2/calibration/Calibration_left.mcal` |
+| L20 retargeting | `src/controller/config/retarget_manus_l20_{left,right}.yaml` |
+| L20 command bytes | `src/controller/config/l20_command_{left,right}.yaml` |
+| L20 launch files | `src/wuji_teleop_bringup/launch/` |
+| L20 URDF | `src/l20_description/urdf/` |
 
 ### Hardware BOM
 
@@ -747,7 +698,7 @@ For a complete list of hardware components, see the **[Hardware Bill of Material
 | [src/input_devices/pico_input/README.md](src/input_devices/pico_input/README.md) | PICO input ROS2 node — config, topics, troubleshooting |
 | [src/input_devices/pico_input/ARCHITECTURE.md](src/input_devices/pico_input/ARCHITECTURE.md) | PICO coordinate transforms + incremental-control derivation (read this for coordinate-frame bugs) |
 | [src/input_devices/manus_input/README.md](src/input_devices/manus_input/README.md) | MANUS Glove (community-supported, feature-frozen) — setup, calibration, troubleshooting |
-| [src/output_devices/tianji_world_output/README.md](src/output_devices/tianji_world_output/README.md) | Tianji arm controller (world-frame, incremental control) |
+| [docs/manus-l20-wuji.md](docs/manus-l20-wuji.md) | MANUS message contract and L20 retargeting path |
 | [src/camera/README.md](src/camera/README.md) | Camera configuration and setup |
 | [Hardware BOM](https://docs.google.com/document/d/19Md8R5tw9OyTvOUD-JKt7S6xMivlHVSCSNAKuoZr1eo/edit?tab=t.0) | Complete hardware bill of materials |
 

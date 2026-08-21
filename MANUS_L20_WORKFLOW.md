@@ -109,7 +109,7 @@ source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
   side:=left \
-  manus_layout:=l20_native_25 \
+  manus_layout:=l20_cmc_mcp \
   thumb_sim_mode:=angles
 ```
 
@@ -121,7 +121,7 @@ source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
   side:=right \
-  manus_layout:=l20_native_25 \
+  manus_layout:=l20_cmc_mcp \
   thumb_sim_mode:=angles
 ```
 
@@ -140,28 +140,8 @@ ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
 
 右手使用比较模式时，将上面的 `side:=left` 改为 `side:=right`。
 
-`l20_native_25` 布局保持已标定的大拇指求解器不变，并按照以下严格的分关节
-IK 映射处理四根长手指：
-
-```text
-MANUS MCP -> PIP -> L20 mcp_pitch/mcp_roll
-MANUS PIP -> IP  -> L20 pip
-MANUS IP  -> DIP -> L20 mimicked distal
-MANUS DIP -> TIP -> L20 tip direction
-```
-
-如需对比 MANUS 原生点与 L20 的
-metacarpals/proximal/middle/distal/tip：
-
-```bash
-ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
-  side:=left \
-  manus_layout:=l20_native_25
-```
-
-在 `compare` 模式下，白色 MuJoCo 手是连续的全指 Wuji IK 结果；洋红色 FK
-骨架是同一命令经过 L20 字节转换，再反向转换为关节角度后的结果。两者如果
-出现较大偏差，通常表示存在字节范围截断或字节映射差异。
+当前 `l20_cmc_mcp` 布局使用 MANUS PIP、IP、DIP、TIP 四点工程链，
+对应 L20 的 CMC、MCP、PIP、TIP，并由 `w_long_finger_root_direction` 直接约束四指根部三维方向。
 
 其他模式：
 
@@ -214,7 +194,7 @@ source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
   side:=left \
-  manus_layout:=l20_native_25 \
+  manus_layout:=l20_cmc_mcp \
   enable_l20_hardware:=false \
   l20_can:=can0 \
   debug_thumb_command:=false
@@ -228,7 +208,7 @@ source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
   side:=right \
-  manus_layout:=l20_native_25 \
+  manus_layout:=l20_cmc_mcp \
   enable_l20_hardware:=false \
   l20_can:=can0 \
   debug_thumb_command:=false
@@ -242,7 +222,7 @@ ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
 ```bash
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
   side:=left \
-  manus_layout:=l20_native_25 \
+  manus_layout:=l20_cmc_mcp \
   enable_l20_hardware:=true \
   l20_can:=can0 \
   debug_thumb_command:=false
@@ -253,7 +233,7 @@ ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
 ```bash
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
   side:=right \
-  manus_layout:=l20_native_25 \
+  manus_layout:=l20_cmc_mcp \
   enable_l20_hardware:=true \
   l20_can:=can0 \
   debug_thumb_command:=false
