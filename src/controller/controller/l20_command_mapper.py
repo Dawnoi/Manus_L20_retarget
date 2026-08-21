@@ -27,6 +27,14 @@ def _u8_vector(value: object, *, field_name: str) -> np.ndarray:
     return np.asarray([clamp_u8(item) for item in value], dtype=np.uint8)
 
 
+def _angle_from_command(value: int, slot: Mapping[str, Any]) -> float:
+    """Convert one calibrated command byte into its source joint angle."""
+    fraction = (int(value) - slot["min_command"]) / (
+        slot["max_command"] - slot["min_command"]
+    )
+    return slot["min_rad"] + fraction * (slot["max_rad"] - slot["min_rad"])
+
+
 class L20CommandMapper:
     """Configurable conversion from named qpos values to a L20 command vector.
 
@@ -113,10 +121,7 @@ class L20CommandMapper:
         for value, slot in zip(values, self.slots):
             if "joint" not in slot:
                 continue
-            fraction = (int(value) - slot["min_command"]) / (
-                slot["max_command"] - slot["min_command"]
-            )
-            angle = slot["min_rad"] + fraction * (slot["max_rad"] - slot["min_rad"])
+            angle = _angle_from_command(value, slot)
             targets[slot["joint"]] = (angle - slot["offset_rad"]) / slot["multiplier"]
         return targets
 
@@ -142,10 +147,7 @@ class L20CommandMapper:
             qpos_reference = float(references.get(joint_name, 0.0))
             if not np.isfinite(qpos_reference):
                 raise ValueError(f"thumb zero reference for {joint_name} must be finite")
-            fraction = (int(command[index]) - slot["min_command"]) / (
-                slot["max_command"] - slot["min_command"]
-            )
-            target_angle = slot["min_rad"] + fraction * (slot["max_rad"] - slot["min_rad"])
+            target_angle = _angle_from_command(command[index], slot)
             slot["offset_rad"] = target_angle - qpos_reference * slot["multiplier"]
 
     @staticmethod

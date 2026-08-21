@@ -370,13 +370,37 @@ class SkeletonDrawer:
             target = np.asarray(native_target_kp, dtype=np.float64)
             if target.shape != (25, 3):
                 raise ValueError(f"native_target_kp must have shape (25, 3), got {target.shape}")
+            # Match the established L20 display path: the long fingers use
+            # the processed native-25 target, while the coupled thumb is
+            # drawn from the actual L20 FK chain below.
+            target_connections = NATIVE_MANUS_CONNECTIONS
+            if scaled_thumb_kp is not None:
+                target = target.copy()
+                target[1:5] = np.nan
+                thumb_indices = {1, 2, 3, 4}
+                target_connections = [
+                    conn for conn in NATIVE_MANUS_CONNECTIONS
+                    if conn[0] not in thumb_indices and conn[1] not in thumb_indices
+                ]
             world_kp = (target @ wrist_rot.T) + wrist_pos
             if self.draw_skeleton_lines:
                 self._draw_lines(
                     scene, world_kp, cfg["line_color"], cfg["line_width"],
-                    NATIVE_MANUS_CONNECTIONS,
+                    target_connections,
                 )
             self._draw_points(scene, world_kp, cfg["color"], cfg["point_size"])
+            if scaled_thumb_kp is not None:
+                thumb_world_kp = (scaled_thumb_kp @ wrist_rot.T) + wrist_pos
+                thumb_connections = [(i, i + 1) for i in range(len(thumb_world_kp) - 1)]
+                if self.draw_skeleton_lines:
+                    self._draw_lines(
+                        scene,
+                        thumb_world_kp,
+                        cfg["line_color"],
+                        cfg["line_width"],
+                        thumb_connections,
+                    )
+                self._draw_points(scene, thumb_world_kp, cfg["color"], cfg["point_size"])
         elif scaled_kp is not None and self.layer_configs["scaled_target"]["enabled"]:
             world_kp = (scaled_kp @ wrist_rot.T) + wrist_pos
             cfg = self.layer_configs["scaled_target"]

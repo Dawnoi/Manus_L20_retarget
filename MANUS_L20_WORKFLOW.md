@@ -1,7 +1,7 @@
 # MANUS L20 Workflow
 
-This guide is the operator workflow for the left MANUS glove and left L20.
-The control path is:
+本指南用于操作左手或右手 MANUS 手套和 L20。
+控制链路如下：
 
 ```text
 MANUS -> Wuji all-finger IK -> L20 bytes -> MuJoCo or CAN L20
@@ -93,33 +93,53 @@ Every launch below then loads
 `$MANUS_CALIBRATION_DIR/Calibration_left.mcal`. `MANUS_LEFT_CALIBRATION` can
 override the left-hand file directly when needed.
 
-## MuJoCo Simulation
+## MuJoCo 仿真
 
-启动当前验证过的左手 MuJoCo 全指 Wuji IK 模式：
+MuJoCo 启动命令通过 `side` 选择完整的手部链路。默认值为 `left`；启动右手
+时设置 `side:=right`。该参数会同时选择对应的 MANUS 话题、IK YAML、20 字节
+命令 YAML 和本地 L20 URDF。
+
+启动左手 MuJoCo 全指 Wuji IK 模式：
 
 ```bash
 cd /home/huangzizhe/work/wuji-l20-retarget
 source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  thumb_sim_mode:=angles
+```
+
+启动右手 MuJoCo 全指 Wuji IK 模式：
+
+```bash
+cd /home/huangzizhe/work/wuji-l20-retarget
+source tools/setup_xr_env.sh
+
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=right \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
 ```
 
 启动前确保已停止其他 MANUS、标定界面或 MuJoCo 进程。
 
-Use the comparison mode before sending commands to the physical hand:
+连接实体 L20 之前，先使用比较模式进行检查：
 
 ```bash
 cd '/home/huangzizhe/work/wuji-l20-retarget'
 source tools/setup_xr_env.sh
 
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=left \
   thumb_sim_mode:=compare
 ```
 
-The native-25 layout keeps the calibrated thumb solver unchanged and sends all
-four long fingers through the strict joint-separated IK contract:
+右手使用比较模式时，将上面的 `side:=left` 改为 `side:=right`。
+
+`l20_native_25` 布局保持已标定的大拇指求解器不变，并按照以下严格的分关节
+IK 映射处理四根长手指：
 
 ```text
 MANUS MCP -> PIP -> L20 mcp_pitch/mcp_roll
@@ -128,33 +148,34 @@ MANUS IP  -> DIP -> L20 mimicked distal
 MANUS DIP -> TIP -> L20 tip direction
 ```
 
-To compare the native MANUS points against L20
-metacarpals/proximal/middle/distal/tip:
+如需对比 MANUS 原生点与 L20 的
+metacarpals/proximal/middle/distal/tip：
 
 ```bash
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=left \
   manus_layout:=l20_native_25
 ```
 
-In `compare` mode, the white MuJoCo hand is the continuous all-finger Wuji IK
-path. The magenta FK skeleton is the same command after conversion to L20
-bytes and inverse conversion to joint angles. Large separation identifies
-byte-range clipping or byte mapping differences.
+在 `compare` 模式下，白色 MuJoCo 手是连续的全指 Wuji IK 结果；洋红色 FK
+骨架是同一命令经过 L20 字节转换，再反向转换为关节角度后的结果。两者如果
+出现较大偏差，通常表示存在字节范围截断或字节映射差异。
 
-Other modes:
+其他模式：
 
 ```bash
-# Continuous all-finger Wuji view.
+# 连续的全指 Wuji 视图。
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=left \
   thumb_sim_mode:=angles
 
-# Only the L20-byte-reconstructed pose.
+# 仅显示经过 L20 字节重建的姿态。
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=left \
   thumb_sim_mode:=l20_bytes
 ```
 
-MuJoCo sends no CAN command. Stop it with `Ctrl+C` before starting the real
-hand.
+MuJoCo 不会发送 CAN 命令。启动实体 L20 前，请先按 `Ctrl+C` 停止 MuJoCo。
 
 ## Real L20 Hardware
 

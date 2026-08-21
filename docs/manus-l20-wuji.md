@@ -143,10 +143,23 @@ white overlay is L20 FK in that same 25-point topology. The distal point
 remains coupled to PIP by the L20 URDF; it is constrained by IK but does not
 introduce an additional command joint.
 
-Run it first in MuJoCo with all four long fingers on IK:
+先在 MuJoCo 中运行，让四根长手指都使用 IK。通过 `side:=left` 或
+`side:=right` 选择手，启动文件会自动选择对应的 MANUS 话题、IK YAML、
+20 字节 YAML 和本地 L20 URDF。默认值为左手。
+
+左手：
 
 ```bash
 ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=left \
+  manus_layout:=l20_native_25
+```
+
+右手：
+
+```bash
+ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=right \
   manus_layout:=l20_native_25
 ```
 

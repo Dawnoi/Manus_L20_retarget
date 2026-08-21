@@ -336,6 +336,15 @@ def native_l20_keypoints_from_fk(
     return _native_l20_keypoints_from_fk(robot, link_naming, qpos)
 
 
+def robot_keypoints_from_fk(
+    robot: Any,
+    link_naming: dict[str, Any],
+    qpos: np.ndarray,
+) -> np.ndarray:
+    """Return L20 FK landmarks in Wuji's standard 21-point layout."""
+    return _robot_keypoints_from_fk(robot, link_naming, qpos)
+
+
 def _robot_keypoints_from_fk(
     robot: Any,
     link_naming: dict[str, Any],
@@ -421,10 +430,7 @@ def _link_name_for_role(
     finger_index: int,
     finger: str,
 ) -> str:
-    value = link_naming[role]
-    if isinstance(value, (list, tuple)):
-        value = value[finger_index]
-    return str(value).format(finger=finger)
+    return _link_name_from_value(link_naming[role], finger_index, finger)
 
 
 def _link_name_from_value(value: Any, finger_index: int, finger: str) -> str:

@@ -6,7 +6,7 @@
 # independent qpos space and keep the Wuji FK identical to real motion.
 optimizer:
   type: AdaptiveOptimizerAnalytical
-  urdf_path: "${l20_native_25}"
+  urdf_path: "${L20_LEFT_URDF}"
   use_mimic_joints: true
   link_naming:
     prefix: ""
