@@ -82,6 +82,7 @@ def generate_launch_description() -> LaunchDescription:
                     "--command-topic", command_topic,
                     "--manus-layout", LaunchConfiguration("manus_layout"),
                     "--control-rate", LaunchConfiguration("control_rate"),
+                    "--command-limiter-enabled", LaunchConfiguration("command_limiter_enabled"),
                     "--debug-thumb-command", LaunchConfiguration("debug_thumb_command"),
                 ],
             ),
@@ -126,6 +127,11 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("enable_l20_hardware", default_value="false"),
         DeclareLaunchArgument("l20_can", default_value="can0"),
         DeclareLaunchArgument("control_rate", default_value="60.0"),
+        DeclareLaunchArgument(
+            "command_limiter_enabled",
+            default_value="true",
+            description="Keep command safety bounds and per-cycle slew limiting enabled.",
+        ),
         DeclareLaunchArgument(
             "manus_layout",
             default_value="l20_native_25",

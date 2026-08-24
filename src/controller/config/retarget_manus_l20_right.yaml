@@ -60,7 +60,7 @@ retarget:
   w_couple: 0.0
   w_hyper: 0.5
   soft_min: 0.0
-  lp_alpha: 0.20
+  lp_alpha: 0.50
   segment_scaling:
     thumb:  [1.0, 1.0, 1.0]
     index:  [1.0, 1.0, 1.0]

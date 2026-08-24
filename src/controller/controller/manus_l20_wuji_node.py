@@ -51,6 +51,7 @@ class ManusL20WujiNode(Node):
         control_rate_hz: float,
         watchdog_timeout_sec: float,
         estop_topic: str,
+        command_limiter_enabled: bool = True,
         debug_thumb_command: bool = False,
     ) -> None:
         super().__init__(f"manus_l20_wuji_{side}")
@@ -72,6 +73,7 @@ class ManusL20WujiNode(Node):
             raise ValueError("MANUS-L20 controller only supports manus_layout=l20_native_25")
         self._manus_layout = manus_layout
         self._watchdog_timeout_sec = watchdog_timeout_sec
+        self._command_limiter_enabled = bool(command_limiter_enabled)
         self._retargeter = Retargeter.from_yaml(
             retarget_config,
             side,
@@ -114,7 +116,7 @@ class ManusL20WujiNode(Node):
             f"MANUS -> geometry retarget -> Wuji Retargeter -> L20 ready: side={side}, "
             f"command_topic={command_topic}, landmarks_topic={landmarks_topic}, "
             f"rate={control_rate_hz:.1f}Hz, "
-            "command_limiter=enabled, "
+            f"command_limiter={'enabled' if self._command_limiter_enabled else 'disabled'}, "
             f"wuji_keypoint_layout={self._retargeter.optimizer.keypoint_layout}, "
             f"retarget_config={retarget_config}, command_config={command_config}"
         )
@@ -222,7 +224,11 @@ class ManusL20WujiNode(Node):
             self._publish_limited(self._mapper.safe_command)
 
     def _publish_limited(self, command: np.ndarray) -> np.ndarray:
-        limited = self._limiter.apply(command)
+        limited = (
+            self._limiter.apply(command)
+            if self._command_limiter_enabled
+            else np.asarray(command, dtype=np.uint8)
+        )
         message = UInt8MultiArray()
         message.data = [int(value) for value in limited]
         self._command_pub.publish(message)
@@ -310,6 +316,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument("--control-rate", type=float, default=DEFAULT_CONTROL_RATE_HZ)
     parser.add_argument("--watchdog-timeout", type=float, default=DEFAULT_WATCHDOG_TIMEOUT_SEC)
+    parser.add_argument("--command-limiter-enabled", default="true")
     parser.add_argument("--debug-thumb-command", default="false")
     return parser.parse_args(argv)
 
@@ -346,6 +353,9 @@ def main(argv: Optional[list[str]] = None) -> None:
         control_rate_hz=args.control_rate,
         watchdog_timeout_sec=args.watchdog_timeout,
         estop_topic=args.estop_topic,
+        command_limiter_enabled=_parse_bool(
+            args.command_limiter_enabled, "--command-limiter-enabled"
+        ),
         debug_thumb_command=_parse_bool(args.debug_thumb_command, "--debug-thumb-command"),
     )
     try:

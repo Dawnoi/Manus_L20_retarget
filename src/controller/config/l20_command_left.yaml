@@ -36,6 +36,6 @@ safe_command: [0, 255, 255, 255, 255, 128, 163, 129, 86, 62, 255, 255, 255, 255,
 safety:
   # Conservative starting envelope. These values are configuration, not a
   # claim that every L20 revision has the same travel or polarity.
-  min_command: [126, 13, 0, 5, 15, 128, 163, 129, 86, 62, 255, 255, 255, 255, 255, 110, 12, 12, 2, 9]
+  min_command: [126, 13, 0, 5, 15, 0, 163, 129, 86, 62, 0, 255, 255, 255, 255, 110, 12, 12, 2, 9]
   max_command: [255, 255, 255, 255, 255, 128, 163, 129, 86, 62, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
-  max_delta_per_cycle: 2
+  max_delta_per_cycle: 30
