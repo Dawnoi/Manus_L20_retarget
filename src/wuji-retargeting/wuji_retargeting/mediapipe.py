@@ -72,18 +72,19 @@ def apply_mediapipe_transformations(
     Apply the same coordinate transformations as MediaPipe data processing.
     
     Args:
-        keypoint_3d_array: numpy array of shape (21, 3).
+        keypoint_3d_array: numpy array of shape (21, 3) or (25, 3). Both
+            layouts keep wrist, index MCP, and middle MCP at 0, 5, and 10.
         hand_type: "right" or "left" - determines coordinate system
         
     Returns:
-        transformed_joint_pos: numpy array of shape (21, 3) - transformed landmarks
+        Transformed landmarks with the same point count as the input.
     """
     hand_type = hand_type.lower()
     
     keypoint_3d_array = np.asarray(keypoint_3d_array, dtype=np.float64)
-    if keypoint_3d_array.shape != (21, 3):
+    if keypoint_3d_array.shape not in ((21, 3), (25, 3)):
         raise ValueError(
-            "expected keypoint_3d_array with shape (21, 3), "
+            "expected keypoint_3d_array with shape (21, 3) or (25, 3), "
             f"got {keypoint_3d_array.shape}"
         )
     keypoint_3d_array = keypoint_3d_array - keypoint_3d_array[0:1, :]
