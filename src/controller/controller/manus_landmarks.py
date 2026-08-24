@@ -33,22 +33,27 @@ WUJI_21_JOINTS = {
     "Pinky": ("MCP", "PIP", "DIP", "TIP"),
 }
 
-# MetaGlove Pro exposes an extra IP node on the four long fingers.  Wuji's
-# The selected MANUS-to-L20 convention keeps the long-finger DIP point:
-# MCP/PIP/DIP/TIP. The thumb's MANUS MCP/PIP/DIP/TIP sequence fills
-# Wuji's CMC/MCP/IP/TIP slots by order.
-METAGLOVE_PRO_JOINTS = {
+# MANUS-native display contract: wrist followed by every reported joint on
+# each finger. Unlike Wuji's 21-point input, long fingers preserve IP and DIP
+# separately. MANUS does not publish an IP node for the thumb.
+NATIVE_MANUS_JOINTS = {
     "Thumb": ("MCP", "PIP", "DIP", "TIP"),
-    "Index": ("MCP", "PIP", "DIP", "TIP"),
-    "Middle": ("MCP", "PIP", "DIP", "TIP"),
-    "Ring": ("MCP", "PIP", "DIP", "TIP"),
-    "Pinky": ("MCP", "PIP", "DIP", "TIP"),
+    "Index": ("MCP", "PIP", "IP", "DIP", "TIP"),
+    "Middle": ("MCP", "PIP", "IP", "DIP", "TIP"),
+    "Ring": ("MCP", "PIP", "IP", "DIP", "TIP"),
+    "Pinky": ("MCP", "PIP", "IP", "DIP", "TIP"),
 }
+NATIVE_MANUS_SLOTS = {}
+_native_offset = 1
+for _native_chain in FINGER_CHAINS:
+    _native_count = len(NATIVE_MANUS_JOINTS[_native_chain])
+    NATIVE_MANUS_SLOTS[_native_chain] = tuple(
+        range(_native_offset, _native_offset + _native_count)
+    )
+    _native_offset += _native_count
 
-# This is the coordinate convention previously used by wujihand_node.py.
-# Keep it as the default so migration changes the point ordering/validation,
-# not the established MANUS-to-Wuji orientation.  The Retargeter subsequently
-# estimates a palm frame and applies side-specific transformation itself.
+# Keep the calibrated MANUS-to-Wuji orientation as the default. The Retargeter
+# subsequently estimates a palm frame and applies side-specific transforms.
 TRANSFORMS = {
     "identity": np.eye(3, dtype=np.float64),
     "manus_legacy_wuji": np.diag([1.0, -1.0, 1.0]),
@@ -67,29 +72,18 @@ def manus_raw_nodes_to_mediapipe(
     raw_nodes: Iterable[object],
     *,
     transform: str = "manus_legacy_wuji",
-    distal_mode: str = "dip",
-    layout: str = "landmark",
 ) -> np.ndarray:
-    """Convert a complete MANUS hand skeleton to ``(21, 3)`` meters.
+    """Build the fixed 21-point companion used by the native-25 thumb IK.
 
-    Point order is MediaPipe wrist, then thumb/index/middle/ring/pinky with
-    four points each. The thumb slots are ``CMC, MCP, IP, TIP``; the standard
-    long-finger slots are ``MCP, PIP, DIP, TIP``. ``metaglove_pro`` maps
-    MANUS's ``MCP, PIP, DIP, TIP`` nodes into those slots. ``l20_cmc_mcp``
-    emits ``PIP, IP, DIP, TIP`` for long fingers, so the L20 CMC-to-MCP
-    direction follows the MANUS PIP-to-IP segment. Incomplete,
+    The thumb slots are Wuji's ``CMC, MCP, IP, TIP`` and receive MANUS's
+    ``MCP, PIP, DIP, TIP`` nodes in order. Long-finger slots use the ordinary
+    ``MCP, PIP, DIP, TIP`` contract. The complete native MANUS five-point
+    long-finger contract is built separately by
+    ``manus_raw_nodes_to_native_manus``. Incomplete,
     duplicate, non-finite, or degenerate skeletons raise ``ValueError``;
     callers must drop that frame rather than sending invented zero points to
     the optimizer.
     """
-    if distal_mode not in ("dip", "ip"):
-        raise ValueError(f"unknown MANUS distal_mode: {distal_mode!r}")
-    if layout not in (
-        "landmark",
-        "metaglove_pro",
-        "l20_cmc_mcp",
-    ):
-        raise ValueError(f"unknown MANUS layout: {layout!r}")
     matrix = TRANSFORMS.get(transform)
     if matrix is None:
         raise ValueError(f"unknown MANUS coordinate transform: {transform!r}")
@@ -114,16 +108,7 @@ def manus_raw_nodes_to_mediapipe(
     landmarks = np.empty((21, 3), dtype=np.float64)
     for chain, slots in FINGER_SLOTS.items():
         chain_nodes = chains[chain]
-        if layout == "l20_cmc_mcp" and chain != "Thumb":
-            # Map MANUS PIP/IP/DIP/TIP to the L20 CMC/MCP/PIP/TIP slots.
-            # The native MANUS MCP remains available to the palm-frame
-            # reference, but is intentionally not an IK input.
-            required = ("PIP", "IP", "DIP", "TIP")
-        elif layout == "metaglove_pro":
-            required = METAGLOVE_PRO_JOINTS[chain]
-        else:
-            distal_joint = "DIP" if distal_mode == "dip" else "IP"
-            required = ("MCP", "PIP", distal_joint, "TIP")
+        required = ("MCP", "PIP", "DIP", "TIP")
         missing = [joint for joint in required if joint not in chain_nodes]
         if missing:
             raise ValueError(
@@ -134,8 +119,7 @@ def manus_raw_nodes_to_mediapipe(
 
     # A MANUS Hand/root node is preferred. Some firmware profiles do not send
     # it, where the *native MCP* centroid is a deterministic wrist
-    # approximation. Do not use the layout slots here: in l20_cmc_mcp those
-    # slots are PIP/IP and move with finger flexion.
+    # approximation. The native MCP centroid is stable across finger motion.
     if hand_root is None:
         mcp_points = [chains[name].get("MCP") for name in FINGER_CHAINS[1:]]
         if any(point is None for point in mcp_points):
@@ -145,34 +129,17 @@ def manus_raw_nodes_to_mediapipe(
             )
         hand_root = np.mean(np.asarray(mcp_points, dtype=np.float64), axis=0)
     landmarks[0] = hand_root
-    palm_points = None
-    if layout == "l20_cmc_mcp":
-        # The first long-finger slots are PIP in this layout and can converge
-        # during a fist. Validate palm separation using native MCPs instead.
-        palm_points = np.asarray(
-            [chains["Index"]["MCP"], chains["Pinky"]["MCP"]],
-            dtype=np.float64,
-        )
-    validate_mediapipe_landmarks(landmarks, palm_points=palm_points)
+    validate_mediapipe_landmarks(landmarks)
     return landmarks @ matrix.T
 
 
-def manus_raw_nodes_to_palm_frame_reference(
-    raw_nodes: Iterable[object],
-    *,
-    transform: str = "manus_legacy_wuji",
-) -> np.ndarray:
-    """Return stable MANUS palm-frame references in the Wuji input frame.
+def manus_raw_nodes_to_native_manus(raw_nodes: Iterable[object]) -> np.ndarray:
+    """Return MANUS's complete wrist + five-joint-per-finger skeleton.
 
-    The returned points are ``[wrist, index MCP, middle MCP]``.  They are kept
-    separate from the 21-point IK layout because ``l20_cmc_mcp`` deliberately
-    puts PIP/IP into the index/middle slots consumed by Wuji.  Using those
-    replacement points to estimate the palm frame would rotate every target,
-    including the thumb, as the fingers bend.
+    The result is a ``(25, 3)`` array: thumb ``MCP, PIP, DIP, TIP`` and four
+    long fingers ``MCP, PIP, IP, DIP, TIP``. It is the native-25 IK input for
+    long fingers and is also used by the MuJoCo overlay.
     """
-    matrix = TRANSFORMS.get(transform)
-    if matrix is None:
-        raise ValueError(f"unknown MANUS coordinate transform: {transform!r}")
     chains: dict[str, dict[str, np.ndarray]] = {chain: {} for chain in FINGER_CHAINS}
     hand_root: np.ndarray | None = None
     for node in raw_nodes:
@@ -183,29 +150,50 @@ def manus_raw_nodes_to_palm_frame_reference(
             if hand_root is None:
                 hand_root = position
             continue
-        if chain in chains and joint is not None:
-            if joint in chains[chain]:
-                raise ValueError(f"duplicate MANUS node for {chain}/{joint}")
-            chains[chain][joint] = position
-    if hand_root is None:
-        mcp_points = [chains[name].get("MCP") for name in ("Index", "Middle", "Ring", "Pinky")]
-        if any(point is None for point in mcp_points):
-            raise ValueError("MANUS Hand root and long-finger MCP references are missing")
-        hand_root = np.mean(np.asarray(mcp_points, dtype=np.float64), axis=0)
-    if "MCP" not in chains["Index"] or "MCP" not in chains["Middle"]:
-        raise ValueError("MANUS index and middle MCP references are missing")
-    references = np.asarray(
-        [hand_root, chains["Index"]["MCP"], chains["Middle"]["MCP"]],
-        dtype=np.float64,
+        if chain not in chains or joint is None:
+            continue
+        if joint in chains[chain]:
+            raise ValueError(f"duplicate MANUS node for {chain}/{joint}")
+        chains[chain][joint] = position
+
+    landmarks = np.empty((25, 3), dtype=np.float64)
+    for chain, slots in NATIVE_MANUS_SLOTS.items():
+        chain_nodes = chains[chain]
+        joints = NATIVE_MANUS_JOINTS[chain]
+        missing = [joint for joint in joints if joint not in chain_nodes]
+        if missing:
+            raise ValueError(
+                f"MANUS raw_nodes missing native {chain} joints: {missing}"
+            )
+        landmarks[list(slots)] = [chain_nodes[joint] for joint in joints]
+    landmarks[0] = hand_root if hand_root is not None else np.mean(
+        landmarks[[5, 10, 15, 20]], axis=0
     )
+    return landmarks
+
+
+def manus_raw_nodes_to_palm_frame_reference(
+    raw_nodes: Iterable[object],
+    *,
+    transform: str = "manus_legacy_wuji",
+) -> np.ndarray:
+    """Return stable MANUS palm-frame references in the Wuji input frame.
+
+    The returned points are ``[wrist, index MCP, middle MCP]``. They are kept
+    separate from the 21-point thumb companion so palm-frame estimation always
+    uses stable native MANUS MCP references.
+    """
+    matrix = TRANSFORMS.get(transform)
+    if matrix is None:
+        raise ValueError(f"unknown MANUS coordinate transform: {transform!r}")
+    native = manus_raw_nodes_to_native_manus(raw_nodes)
+    references = native[[0, 5, 10]].copy()
     references -= references[0:1]
     return references @ matrix.T
 
 
 def validate_mediapipe_landmarks(
     landmarks: np.ndarray,
-    *,
-    palm_points: np.ndarray | None = None,
 ) -> None:
     """Raise ``ValueError`` unless landmarks are usable by the retargeter."""
     values = np.asarray(landmarks, dtype=np.float64)
@@ -222,13 +210,7 @@ def validate_mediapipe_landmarks(
         if np.any(segment_lengths <= 1e-7):
             raise ValueError(f"MANUS {chain} landmarks are degenerate")
 
-    if palm_points is None:
-        palm_width = np.linalg.norm(values[17] - values[5])
-    else:
-        references = np.asarray(palm_points, dtype=np.float64)
-        if references.shape != (2, 3) or not np.isfinite(references).all():
-            raise ValueError("MANUS palm reference points are invalid")
-        palm_width = np.linalg.norm(references[1] - references[0])
+    palm_width = np.linalg.norm(values[17] - values[5])
     if palm_width <= 1e-7:
         raise ValueError("MANUS palm landmarks are degenerate")
 

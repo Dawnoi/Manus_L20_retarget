@@ -8,7 +8,7 @@ Provides a high-level interface that handles:
 
 Usage:
     retargeter = Retargeter.from_yaml("config/adaptive_manus.yaml", hand_side="right")
-    qpos = retargeter.retarget(raw_keypoints)  # (21, 3) -> (20,)
+    qpos = retargeter.retarget(raw_keypoints)  # (21, 3) -> L20 independent qpos
 """
 
 from __future__ import annotations
@@ -93,6 +93,36 @@ class PartitionedFingerOptimizer:
             mediapipe_keypoints,
             last_qpos=thumb_qpos,
         )
+        merged = np.asarray(thumb_qpos, dtype=np.float64).copy()
+        merged[self.long_qpos_indices] = long_qpos[self.long_qpos_indices]
+        self.last_qpos = merged.copy()
+        return merged.astype(np.float32)
+
+    def solve_native25(
+        self,
+        thumb_keypoints: np.ndarray,
+        native_keypoints: np.ndarray,
+        last_qpos: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        """Solve the calibrated thumb and native five-point long fingers.
+
+        The thumb keeps Wuji's established 21-point objective. Long fingers
+        are solved by the native-25 objective, so MANUS MCP/PIP/IP/DIP/TIP
+        map to the corresponding L20 metacarpals/proximal/middle/distal/tip
+        links without compressing the chain first.
+        """
+        thumb_values = np.asarray(thumb_keypoints, dtype=np.float64)
+        native_values = np.asarray(native_keypoints, dtype=np.float64)
+        if thumb_values.shape != (21, 3):
+            raise ValueError(f"expected thumb keypoints with shape (21, 3), got {thumb_values.shape}")
+        if native_values.shape != (25, 3):
+            raise ValueError(f"expected native keypoints with shape (25, 3), got {native_values.shape}")
+        previous = self.last_qpos if last_qpos is None else np.asarray(last_qpos)
+        thumb_qpos = self.thumb_optimizer.solve(thumb_values, last_qpos=previous)
+        long_solver = getattr(self.long_optimizer, "solve_native25", None)
+        if long_solver is None:
+            raise TypeError("native-25 layout requires AdaptiveOptimizerAnalytical")
+        long_qpos = long_solver(native_values, last_qpos=thumb_qpos)
         merged = np.asarray(thumb_qpos, dtype=np.float64).copy()
         merged[self.long_qpos_indices] = long_qpos[self.long_qpos_indices]
         self.last_qpos = merged.copy()
@@ -185,6 +215,18 @@ class Retargeter:
 
         # Rotation adjustment
         self.rotation_xyz = retarget_config.get('mediapipe_rotation', {})
+        # A global similarity scale belongs to coordinate registration, not to
+        # any individual finger or joint. Apply it about the wrist after Wuji's
+        # canonical frame construction, so every position objective sees the
+        # same MANUS-to-L20 length scale.
+        self.mediapipe_scale = float(retarget_config.get('mediapipe_scale', 1.0))
+        if not np.isfinite(self.mediapipe_scale) or self.mediapipe_scale <= 0.0:
+            raise ValueError("retarget.mediapipe_scale must be a positive finite scalar")
+        # Palm-width registration is independent from finger segment scaling:
+        # it only shifts the four long-finger chains along the MCP spread axis.
+        self.palm_width_scale = float(retarget_config.get('palm_width_scale', 1.0))
+        if not np.isfinite(self.palm_width_scale) or self.palm_width_scale <= 0.0:
+            raise ValueError("retarget.palm_width_scale must be a positive finite scalar")
         # Positive values add a counter-clockwise rotation in the current
         # Wuji palm view, without changing the stored base calibration.
         self.palm_rotation_ccw_deg = float(
@@ -192,18 +234,40 @@ class Retargeter:
         )
         if not np.isfinite(self.palm_rotation_ccw_deg):
             raise ValueError("retarget.palm_rotation_ccw_deg must be finite")
+        self.finger_rotation_deg = self._parse_finger_rotation(
+            retarget_config.get('finger_rotation_deg', {})
+        )
         self.long_finger_rotation_deg = self._parse_long_finger_rotation(
             retarget_config.get('long_finger_rotation_deg', {})
         )
         self.palm_gap_scale = self._parse_palm_gap_scale(
             retarget_config.get('palm_gap_scale', {})
         )
+        self.thumb_wrist_cmc_rotation_deg = self._parse_rotation3(
+            retarget_config.get('thumb_wrist_cmc_rotation_deg', {}),
+            "retarget.thumb_wrist_cmc_rotation_deg",
+        )
+        self.thumb_cmc_mcp_zero_offset_deg = self._parse_rotation3(
+            retarget_config.get('thumb_cmc_mcp_zero_offset_deg', {}),
+            "retarget.thumb_cmc_mcp_zero_offset_deg",
+        )
+        self.thumb_wrist_cmc_length_scale = float(
+            retarget_config.get('thumb_wrist_cmc_length_scale', 1.0)
+        )
+        if (
+            not np.isfinite(self.thumb_wrist_cmc_length_scale)
+            or self.thumb_wrist_cmc_length_scale <= 0.0
+        ):
+            raise ValueError(
+                "retarget.thumb_wrist_cmc_length_scale must be a positive finite scalar"
+            )
+
+
     @classmethod
     def from_yaml(
         cls,
         yaml_path: str,
         hand_side: str = "right",
-        keypoint_layout: str | None = None,
     ) -> "Retargeter":
         """Create retargeter from YAML configuration file.
 
@@ -214,9 +278,6 @@ class Retargeter:
         Args:
             yaml_path: Path to YAML configuration file
             hand_side: 'left' or 'right'
-            keypoint_layout: Optional runtime override for the Wuji input
-                semantics used by a selected MANUS layout.
-
         Returns:
             Retargeter instance
         """
@@ -224,8 +285,6 @@ class Retargeter:
         with open(yaml_path, 'r') as f:
             config = yaml.safe_load(f)
         config['__yaml_dir'] = str(yaml_path.parent)
-        if keypoint_layout is not None:
-            config.setdefault('retarget', {})['keypoint_layout'] = str(keypoint_layout)
         return cls(config, hand_side)
 
     @classmethod
@@ -247,10 +306,10 @@ class Retargeter:
         apply_filter: bool = True,
         frame_keypoints: np.ndarray | None = None,
     ) -> np.ndarray:
-        """Retarget raw MediaPipe keypoints to joint angles.
+        """Retarget the fixed 21-point companion skeleton to joint angles.
 
         Args:
-            raw_keypoints: (21, 3) standard or (25, 3) L20 extended keypoints
+            raw_keypoints: (21, 3) companion keypoints
             apply_filter: Whether to apply low-pass filter
 
         Returns:
@@ -320,10 +379,7 @@ class Retargeter:
         """Return landmarks in the Wuji frame.
 
         ``frame_keypoints`` optionally supplies the raw MANUS wrist, index MCP,
-        and middle MCP used to estimate the palm frame.  Keeping those frame
-        references separate from the 21-point IK layout prevents a layout that
-        replaces MCP slots with PIP/IP from rotating the whole hand, including
-        the thumb target.
+        and middle MCP used to estimate the palm frame.
         """
         mediapipe_kp = apply_mediapipe_transformations(
             raw_keypoints,
@@ -334,12 +390,133 @@ class Retargeter:
             mediapipe_kp = self._apply_rotation(mediapipe_kp)
         if abs(self.palm_rotation_ccw_deg) > 1e-12:
             mediapipe_kp = self._apply_palm_rotation(mediapipe_kp)
+        # Keep the wrist fixed and scale every landmark about it. This is a
+        # single similarity transform: every MANUS bone vector is multiplied
+        # by the same scalar, so skeleton proportions cannot change.
         wrist = mediapipe_kp[0].copy()
+        mediapipe_kp = wrist + (mediapipe_kp - wrist) * self.mediapipe_scale
+        if self.palm_width_scale != 1.0:
+            mediapipe_kp = self._apply_palm_width_scale(mediapipe_kp)
         if self.palm_gap_scale is not None:
             mediapipe_kp = self._apply_palm_gap_scale(mediapipe_kp)
+        if np.any(np.abs(self.thumb_wrist_cmc_rotation_deg) > 1e-12):
+            mediapipe_kp = self._apply_thumb_wrist_cmc_rotation(mediapipe_kp)
+        if abs(self.thumb_wrist_cmc_length_scale - 1.0) > 1e-12:
+            mediapipe_kp = self._apply_thumb_wrist_cmc_length_scale(mediapipe_kp)
+        if np.any(np.abs(self.thumb_cmc_mcp_zero_offset_deg) > 1e-12):
+            mediapipe_kp = self._apply_thumb_cmc_mcp_zero_offset(mediapipe_kp)
         if np.any(np.abs(self.long_finger_rotation_deg) > 1e-12):
             mediapipe_kp = self._apply_long_finger_rotations(mediapipe_kp)
+        if np.any(np.abs(self.finger_rotation_deg) > 1e-12):
+            mediapipe_kp = self._apply_finger_rotations(mediapipe_kp)
         return mediapipe_kp
+
+    def transform_native_keypoints(
+        self,
+        raw_keypoints: np.ndarray,
+        frame_keypoints: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """Transform a native MANUS 25-point skeleton into the Wuji frame.
+
+        This mirrors ``transform_keypoints`` exactly, including palm-frame
+        registration and calibration rotations. The long fingers use their
+        native five-point chains at 5/10/15/20.
+        """
+        values = np.asarray(raw_keypoints, dtype=np.float64)
+        if values.shape != (25, 3):
+            raise ValueError(f"expected native keypoints with shape (25, 3), got {values.shape}")
+        native = apply_mediapipe_transformations(
+            values, self.hand_side, frame_keypoints=frame_keypoints
+        )
+        if self.rotation_xyz:
+            native = self._apply_rotation(native)
+        if abs(self.palm_rotation_ccw_deg) > 1e-12:
+            native = self._apply_palm_rotation(native)
+        wrist = native[0].copy()
+        native = wrist + (native - wrist) * self.mediapipe_scale
+        if self.palm_width_scale != 1.0:
+            native = self._apply_native_palm_width_scale(native)
+        if self.palm_gap_scale is not None:
+            native = self._apply_native_palm_gap_scale(native)
+        if np.any(np.abs(self.thumb_wrist_cmc_rotation_deg) > 1e-12):
+            native = self._apply_thumb_wrist_cmc_rotation(native)
+        if abs(self.thumb_wrist_cmc_length_scale - 1.0) > 1e-12:
+            native = self._apply_thumb_wrist_cmc_length_scale(native)
+        if np.any(np.abs(self.thumb_cmc_mcp_zero_offset_deg) > 1e-12):
+            native = self._apply_thumb_cmc_mcp_zero_offset(native)
+        if np.any(np.abs(self.long_finger_rotation_deg) > 1e-12):
+            native = self._apply_native_long_finger_rotations(native)
+        if np.any(np.abs(self.finger_rotation_deg) > 1e-12):
+            native = self._apply_native_finger_rotations(native)
+        return native
+
+    def _apply_native_palm_width_scale(self, keypoints: np.ndarray) -> np.ndarray:
+        starts = (5, 10, 15, 20)
+        mcp_points = keypoints[list(starts)]
+        palm_center = np.mean(mcp_points, axis=0)
+        spread_axis = keypoints[20] - keypoints[5]
+        norm = np.linalg.norm(spread_axis)
+        if norm <= 1e-8:
+            return keypoints
+        spread_axis /= norm
+        scaled = keypoints.copy()
+        for start in starts:
+            offset = keypoints[start] - palm_center
+            lateral = np.dot(offset, spread_axis) * spread_axis
+            scaled_root = palm_center + lateral * self.palm_width_scale + (offset - lateral)
+            scaled[start:start + 5] += scaled_root - keypoints[start]
+        return scaled
+
+    def _apply_native_palm_gap_scale(self, keypoints: np.ndarray) -> np.ndarray:
+        starts = (5, 10, 15, 20)
+        mcp_points = keypoints[list(starts)]
+        spread_axis = keypoints[20] - keypoints[5]
+        norm = np.linalg.norm(spread_axis)
+        if norm <= 1e-8:
+            return keypoints
+        spread_axis /= norm
+        center = np.mean(mcp_points, axis=0)
+        coords = (mcp_points - center) @ spread_axis
+        order = np.argsort(coords)
+        sorted_coords = coords[order]
+        gaps = np.diff(sorted_coords)
+        if np.any(gaps <= 1e-8):
+            return keypoints
+        scaled_gaps = gaps * self.palm_gap_scale
+        new_coords = np.empty_like(sorted_coords)
+        new_coords[0] = 0.0
+        new_coords[1:] = np.cumsum(scaled_gaps)
+        new_coords -= np.mean(new_coords)
+        scaled = keypoints.copy()
+        for index, old, new in zip(np.asarray(starts)[order], sorted_coords, new_coords):
+            scaled[index:index + 5] += (new - old) * spread_axis
+        return scaled
+
+    def _apply_native_long_finger_rotations(self, keypoints: np.ndarray) -> np.ndarray:
+        from scipy.spatial.transform import Rotation
+
+        rotated = keypoints.copy()
+        for start, angles_deg in zip((5, 10, 15, 20), self.long_finger_rotation_deg):
+            if np.all(np.abs(angles_deg) <= 1e-12):
+                continue
+            rot = Rotation.from_euler('xyz', angles_deg, degrees=True).as_matrix()
+            root = keypoints[start].copy()
+            rotated[start + 1:start + 5] = (keypoints[start + 1:start + 5] - root) @ rot.T + root
+        return rotated
+
+    def _apply_native_finger_rotations(self, keypoints: np.ndarray) -> np.ndarray:
+        from scipy.spatial.transform import Rotation
+
+        starts = (1, 5, 10, 15, 20)
+        ends = (5, 10, 15, 20, 25)
+        rotated = keypoints.copy()
+        for start, end, angle_deg in zip(starts, ends, self.finger_rotation_deg):
+            if abs(angle_deg) <= 1e-12:
+                continue
+            rot = Rotation.from_euler('x', float(angle_deg), degrees=True).as_matrix()
+            root = keypoints[start].copy()
+            rotated[start + 1:end] = (keypoints[start + 1:end] - root) @ rot.T + root
+        return rotated
 
     def _apply_palm_rotation(self, keypoints: np.ndarray) -> np.ndarray:
         """Rotate the wrist-centered skeleton in the palm plane around +X."""
@@ -349,6 +526,87 @@ class Retargeter:
             'x', self.palm_rotation_ccw_deg, degrees=True
         ).as_matrix()
         return keypoints @ rot.T
+
+    @staticmethod
+    def _parse_finger_rotation(value: object) -> np.ndarray:
+        """Parse per-finger in-plane rotations in thumb..pinky order."""
+        names = ('thumb', 'index', 'middle', 'ring', 'pinky')
+        if value is None or value == {}:
+            return np.zeros(5, dtype=np.float64)
+        if isinstance(value, dict):
+            angles = np.asarray([value.get(name, 0.0) for name in names], dtype=np.float64)
+        else:
+            angles = np.asarray(value, dtype=np.float64)
+        if angles.shape != (5,):
+            raise ValueError(
+                "retarget.finger_rotation_deg must contain five values: "
+                "thumb, index, middle, ring, pinky"
+            )
+        if not np.isfinite(angles).all():
+            raise ValueError("retarget.finger_rotation_deg entries must be finite")
+        return angles
+
+    @staticmethod
+    def _parse_rotation3(value: object, name: str) -> np.ndarray:
+        axes = ("x", "y", "z")
+        if value is None or value == {}:
+            return np.zeros(3, dtype=np.float64)
+        if isinstance(value, dict):
+            values = np.asarray([value.get(axis, 0.0) for axis in axes], dtype=np.float64)
+        else:
+            values = np.asarray(value, dtype=np.float64)
+        if values.shape != (3,) or not np.isfinite(values).all():
+            raise ValueError(f"{name} must contain three finite values: x, y, z")
+        return values
+
+    def _apply_thumb_wrist_cmc_rotation(self, keypoints: np.ndarray) -> np.ndarray:
+        """Rotate the whole thumb chain around the wrist, moving wrist->CMC angle."""
+        from scipy.spatial.transform import Rotation
+
+        adjusted = keypoints.copy()
+        rot = Rotation.from_euler(
+            "xyz", self.thumb_wrist_cmc_rotation_deg, degrees=True
+        ).as_matrix()
+        wrist = keypoints[0].copy()
+        adjusted[1:5] = (keypoints[1:5] - wrist) @ rot.T + wrist
+        return adjusted
+
+    def _apply_thumb_wrist_cmc_length_scale(self, keypoints: np.ndarray) -> np.ndarray:
+        """Move the whole thumb chain along wrist->CMC, preserving thumb shape."""
+        adjusted = keypoints.copy()
+        wrist = keypoints[0].copy()
+        cmc = keypoints[1].copy()
+        shift = (cmc - wrist) * (self.thumb_wrist_cmc_length_scale - 1.0)
+        adjusted[1:5] = keypoints[1:5] + shift
+        return adjusted
+
+    def _apply_thumb_cmc_mcp_zero_offset(self, keypoints: np.ndarray) -> np.ndarray:
+        """Apply a fixed zero-offset to the dynamic CMC->MCP thumb vector."""
+        from scipy.spatial.transform import Rotation
+
+        adjusted = keypoints.copy()
+        cmc = keypoints[1].copy()
+        rot = Rotation.from_euler(
+            "xyz", self.thumb_cmc_mcp_zero_offset_deg, degrees=True
+        ).as_matrix()
+        adjusted[2:5] = (keypoints[2:5] - cmc) @ rot.T + cmc
+        return adjusted
+
+    def _apply_finger_rotations(self, keypoints: np.ndarray) -> np.ndarray:
+        """Rotate each finger chain around its own MCP/CMC root in palm plane."""
+        from scipy.spatial.transform import Rotation
+
+        starts = (1, 5, 9, 13, 17)
+        rotated = keypoints.copy()
+        for start, angle_deg in zip(starts, self.finger_rotation_deg):
+            if abs(angle_deg) <= 1e-12:
+                continue
+            rot = Rotation.from_euler('x', float(angle_deg), degrees=True).as_matrix()
+            root = keypoints[start].copy()
+            rotated[start + 1:start + 4] = (
+                keypoints[start + 1:start + 4] - root
+            ) @ rot.T + root
+        return rotated
 
     @staticmethod
     def _parse_long_finger_rotation(value: object) -> np.ndarray:
@@ -413,6 +671,31 @@ class Retargeter:
         if np.allclose(scales, 1.0):
             return None
         return scales
+
+    def _apply_palm_width_scale(self, keypoints: np.ndarray) -> np.ndarray:
+        """Scale long-finger MCP spread while preserving each finger shape."""
+        long_finger_starts = (5, 9, 13, 17)
+        mcp_indices = np.asarray(long_finger_starts, dtype=np.int64)
+        mcp_points = keypoints[mcp_indices]
+        palm_center = np.mean(mcp_points, axis=0)
+        spread_axis = keypoints[17] - keypoints[5]
+        spread_norm = np.linalg.norm(spread_axis)
+        if spread_norm <= 1e-8:
+            return keypoints
+        spread_axis = spread_axis / spread_norm
+
+        scaled = keypoints.copy()
+        for start in long_finger_starts:
+            mcp_offset = keypoints[start] - palm_center
+            lateral_offset = np.dot(mcp_offset, spread_axis) * spread_axis
+            non_lateral_offset = mcp_offset - lateral_offset
+            scaled_mcp = (
+                palm_center
+                + lateral_offset * self.palm_width_scale
+                + non_lateral_offset
+            )
+            scaled[start:start + 4] += scaled_mcp - keypoints[start]
+        return scaled
 
     def _apply_palm_gap_scale(self, keypoints: np.ndarray) -> np.ndarray:
         """Scale adjacent long-finger MCP gaps while preserving each finger shape."""

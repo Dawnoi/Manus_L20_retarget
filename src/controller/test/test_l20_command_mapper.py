@@ -86,29 +86,6 @@ def test_qpos_targets_accept_rate_limiter_numpy_command():
     assert np.isclose(targets["thumb_mcp"], 127.0 / 255.0)
 
 
-def test_thumb_zero_calibration_maps_reference_qpos_to_recorded_bytes():
-    mapper = L20CommandMapper(_config())
-    recorded = np.full(20, 17, dtype=np.uint8)
-    recorded[[0, 5, 10, 15]] = [231, 142, 187, 219]
-    mapper.apply_thumb_zero_calibration({
-        "schema": "controller.l20_thumb_zero_calibration.v1",
-        "reference_qpos": {},
-        "command": recorded,
-    })
-
-    command = mapper.command_from_qpos(
-        np.zeros(4),
-        {
-            "thumb_cmc_pitch": 0,
-            "thumb_cmc_roll": 1,
-            "thumb_cmc_yaw": 2,
-            "thumb_mcp": 3,
-        },
-    )
-
-    assert np.array_equal(command[[0, 5, 10, 15]], recorded[[0, 5, 10, 15]])
-
-
 def test_l20_thumb_roll_and_yaw_match_the_control_command_layout():
     config_path = Path(__file__).parents[1] / "config" / "l20_command_left.yaml"
     mapper = L20CommandMapper.from_yaml(config_path)

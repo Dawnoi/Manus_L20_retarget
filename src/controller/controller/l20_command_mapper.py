@@ -14,7 +14,6 @@ import yaml
 
 
 COMMAND_LENGTH = 20
-THUMB_SLOTS = (0, 5, 10, 15)
 
 
 def clamp_u8(value: float | int) -> int:
@@ -130,34 +129,6 @@ class L20CommandMapper:
         if values.shape != (COMMAND_LENGTH,):
             raise ValueError(f"L20 command must have shape ({COMMAND_LENGTH},), got {values.shape}")
         return np.clip(values, self.min_command, self.max_command).astype(np.uint8)
-
-    def apply_thumb_zero_calibration(self, calibration: Mapping[str, Any]) -> None:
-        """Shift thumb slot offsets so recorded qpos references emit recorded bytes."""
-        if str(calibration.get("schema", "")) != "controller.l20_thumb_zero_calibration.v1":
-            raise ValueError("thumb zero calibration has an unsupported schema")
-        command = _u8_vector(calibration.get("command"), field_name="thumb zero command")
-        references = calibration.get("reference_qpos", {})
-        if not isinstance(references, Mapping):
-            raise ValueError("thumb zero calibration reference_qpos must be a mapping")
-        for index in THUMB_SLOTS:
-            slot = self.slots[index]
-            joint_name = slot.get("joint")
-            if joint_name is None:
-                raise ValueError(f"thumb slot {index} does not have a joint mapping")
-            qpos_reference = float(references.get(joint_name, 0.0))
-            if not np.isfinite(qpos_reference):
-                raise ValueError(f"thumb zero reference for {joint_name} must be finite")
-            target_angle = _angle_from_command(command[index], slot)
-            slot["offset_rad"] = target_angle - qpos_reference * slot["multiplier"]
-
-    @staticmethod
-    def load_thumb_zero_calibration(yaml_path: str | Path) -> Mapping[str, Any]:
-        path = Path(yaml_path).expanduser().resolve()
-        with path.open("r", encoding="utf-8") as handle:
-            value = yaml.safe_load(handle) or {}
-        if not isinstance(value, Mapping):
-            raise ValueError(f"thumb zero calibration must be a mapping: {path}")
-        return value
 
     @staticmethod
     def _parse_slot(index: int, raw_slot: object) -> dict[str, Any]:

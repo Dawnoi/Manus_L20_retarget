@@ -13,9 +13,6 @@
   <depend>rclpy</depend>
   <depend>std_msgs</depend>
   <depend>sensor_msgs</depend>
-  <depend>std_srvs</depend>
-  <depend>tf2_ros</depend>
-  <depend>geometry_msgs</depend>
   <depend>manus_ros2_msgs</depend>
 
   <!-- MANUS-L20 retargeting dependency -->

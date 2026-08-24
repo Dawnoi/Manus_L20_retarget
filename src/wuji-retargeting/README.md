@@ -14,9 +14,7 @@ The package deliberately does not install or select a Python environment for
 Pinocchio/NLopt. Source the environment that provides those dependencies
 before launching the controller (for example the existing `dex-retarget`
 environment). Once the workspace is built, `import wuji_retargeting` resolves
-from `install/wuji_retargeting` in this workspace. `wuji_pythonpath` remains an
-optional launch override for experiments, but is empty by default.
+from this workspace's installed package.
 
-The upstream metadata is retained in `LICENSE`, `requirements.txt`, and
-`pyproject.toml`. See `UPSTREAM.md` for the source snapshot and the local
-changes carried by this package.
+The runtime requirements are listed in `requirements.txt`. `UPSTREAM.md` keeps
+the source snapshot and local changes for this vendored package.

@@ -3,38 +3,7 @@
 import numpy as np
 
 
-class MediaPipeSmoother:
-    """Maintains independent MediaPipe format data smoothing buffer for each hand."""
-    def __init__(self, buffer_size=5):
-        self.buffer_size = buffer_size
-        self.mediapipe_pose_buffer = None
-    
-    def smooth(self, mediapipe_pose):
-        """Apply multi-frame smoothing to MediaPipe format pose data."""
-        if self.mediapipe_pose_buffer is None:
-            self.mediapipe_pose_buffer = [mediapipe_pose.copy() for _ in range(self.buffer_size)]
-            return mediapipe_pose
-
-        self.mediapipe_pose_buffer.append(mediapipe_pose.copy())
-
-        if len(self.mediapipe_pose_buffer) > self.buffer_size:
-            self.mediapipe_pose_buffer.pop(0)
-
-        n = len(self.mediapipe_pose_buffer)
-        if n == 1:
-            weights = np.array([1.0])
-        else:
-            weights = np.exp(np.linspace(-2.0, 0.0, n))
-            weights = weights / np.sum(weights)
-
-        smoothed_pose = np.zeros_like(mediapipe_pose)
-        for frame, weight in zip(self.mediapipe_pose_buffer, weights):
-            smoothed_pose += weight * frame
-
-        return smoothed_pose
-
-
-# Coordinate transformation matrices for MANO hand model
+# Coordinate transformations retained for the MANUS-to-Wuji frame
 OPERATOR2MANO_RIGHT = np.array([
     [0, 0, -1],
     [-1, 0, 0],
@@ -67,8 +36,8 @@ def estimate_frame_from_hand_points(keypoint_3d_array: np.ndarray) -> np.ndarray
         points = values[[0, 5, 10], :]
     elif values.shape == (3, 3):
         # Explicit palm-frame references: wrist, index MCP, middle MCP.
-        # This form is used by the MANUS adapter when the four-finger IK
-        # layout repurposes slots 5/9 for PIP/IP.
+        # The MANUS adapter passes this separately from the IK skeleton so
+        # palm registration always uses stable MCP references.
         points = values
     else:
         raise ValueError(
@@ -142,7 +111,6 @@ def apply_mediapipe_transformations(
 
 
 __all__ = [
-    'MediaPipeSmoother',
     'OPERATOR2MANO_RIGHT',
     'OPERATOR2MANO_LEFT',
     'estimate_frame_from_hand_points',

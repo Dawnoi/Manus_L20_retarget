@@ -1,8 +1,8 @@
 """MANUS glove to LinkerHand L20 controller using Wuji's Retargeter.
 
-The data path stays short, but now makes the geometry step explicit:
-MANUS raw_nodes -> semantic MediaPipe 21 points -> L20-shaped target skeleton
--> Wuji Retargeter -> L20 bytes.
+The data path is explicit: MANUS raw_nodes become a fixed 21-point thumb
+companion plus a native 25-point long-finger skeleton, then Wuji produces L20
+qpos and the controller emits canonical 20-byte commands.
 """
 from __future__ import annotations
 
@@ -23,7 +23,12 @@ from .common import get_default_qos, get_package_config_path
 from .l20_geometry import L20RetargetGeometry
 from .l20_command_mapper import L20CommandMapper, L20CommandRateLimiter
 from .l20_sdk_layout import sdk_command_from_control_command
-from .manus_landmarks import manus_raw_nodes_to_mediapipe, manus_raw_nodes_to_palm_frame_reference
+from .manus_landmarks import (
+    TRANSFORMS,
+    manus_raw_nodes_to_mediapipe,
+    manus_raw_nodes_to_native_manus,
+    manus_raw_nodes_to_palm_frame_reference,
+)
 
 
 DEFAULT_CONTROL_RATE_HZ = 60.0
@@ -42,13 +47,10 @@ class ManusL20WujiNode(Node):
         command_topic: str,
         landmarks_topic: str,
         manus_transform: str,
-        distal_mode: str,
         manus_layout: str,
         control_rate_hz: float,
         watchdog_timeout_sec: float,
         estop_topic: str,
-        command_limiter_enabled: bool = True,
-        thumb_zero_calibration: Optional[str] = None,
         debug_thumb_command: bool = False,
     ) -> None:
         super().__init__(f"manus_l20_wuji_{side}")
@@ -66,21 +68,16 @@ class ManusL20WujiNode(Node):
 
         self._side = side
         self._manus_transform = manus_transform
-        self._distal_mode = distal_mode
+        if manus_layout != "l20_native_25":
+            raise ValueError("MANUS-L20 controller only supports manus_layout=l20_native_25")
         self._manus_layout = manus_layout
         self._watchdog_timeout_sec = watchdog_timeout_sec
-        retarget_layout = "l20_cmc_mcp" if manus_layout == "l20_cmc_mcp" else "standard"
         self._retargeter = Retargeter.from_yaml(
             retarget_config,
             side,
-            keypoint_layout=retarget_layout,
         )
         self._geometry = L20RetargetGeometry.from_retargeter(self._retargeter)
         self._mapper = L20CommandMapper.from_yaml(command_config)
-        if thumb_zero_calibration:
-            self._mapper.apply_thumb_zero_calibration(
-                L20CommandMapper.load_thumb_zero_calibration(thumb_zero_calibration)
-            )
         self._joint_qpos_indices = self._retargeter.optimizer.robot.qpos_indices_by_joint_name(
             self._mapper.required_joint_names()
         )
@@ -90,11 +87,11 @@ class ManusL20WujiNode(Node):
         )
         self._limiter = L20CommandRateLimiter(self._mapper)
         self._limiter.reset(self._mapper.safe_command)
-        self._command_limiter_enabled = command_limiter_enabled
         self._debug_thumb_command = debug_thumb_command
         self._last_thumb_debug_time = 0.0
         self._latest_keypoints: Optional[np.ndarray] = None
         self._latest_frame_keypoints: Optional[np.ndarray] = None
+        self._latest_native_keypoints: Optional[np.ndarray] = None
         # The temporal regularizer follows the command after the optional
         # L20 safety filter, so the optimizer starts from the pose being sent.
         self._last_fused_qpos: Optional[np.ndarray] = None
@@ -117,7 +114,7 @@ class ManusL20WujiNode(Node):
             f"MANUS -> geometry retarget -> Wuji Retargeter -> L20 ready: side={side}, "
             f"command_topic={command_topic}, landmarks_topic={landmarks_topic}, "
             f"rate={control_rate_hz:.1f}Hz, "
-            f"command_limiter={'enabled' if command_limiter_enabled else 'disabled'}, "
+            "command_limiter=enabled, "
             f"wuji_keypoint_layout={self._retargeter.optimizer.keypoint_layout}, "
             f"retarget_config={retarget_config}, command_config={command_config}"
         )
@@ -130,15 +127,17 @@ class ManusL20WujiNode(Node):
             keypoints = manus_raw_nodes_to_mediapipe(
                 raw_nodes,
                 transform=self._manus_transform,
-                distal_mode=self._distal_mode,
-                layout=self._manus_layout,
             )
-            # Palm-frame estimation must use native MCP references even when
-            # the selected IK layout replaces 21-point slots with PIP/IP.
             frame_keypoints = manus_raw_nodes_to_palm_frame_reference(
                 raw_nodes,
                 transform=self._manus_transform,
             )
+            native_keypoints = manus_raw_nodes_to_native_manus(raw_nodes)
+            native_keypoints = native_keypoints - native_keypoints[0:1]
+            transform = TRANSFORMS.get(self._manus_transform)
+            if transform is None:
+                raise ValueError(f"unknown MANUS coordinate transform: {self._manus_transform!r}")
+            native_keypoints = native_keypoints @ transform.T
         except ValueError as exc:
             self._log_input_error(f"dropped invalid MANUS skeleton: {exc}")
             return
@@ -153,6 +152,7 @@ class ManusL20WujiNode(Node):
             # increases latency without improving the control signal.
             self._latest_keypoints = keypoints
             self._latest_frame_keypoints = frame_keypoints
+            self._latest_native_keypoints = native_keypoints
             self._last_input_time = time.monotonic()
 
     def _on_estop(self, msg: Bool) -> None:
@@ -170,6 +170,8 @@ class ManusL20WujiNode(Node):
             self._latest_keypoints = None
             frame_keypoints = self._latest_frame_keypoints
             self._latest_frame_keypoints = None
+            native_keypoints = self._latest_native_keypoints
+            self._latest_native_keypoints = None
             last_input_time = self._last_input_time
 
         if self._estop:
@@ -184,8 +186,14 @@ class ManusL20WujiNode(Node):
                     frame_keypoints=frame_keypoints,
                 )
                 target_keypoints = self._geometry.full_hand_target_keypoints(transformed)
-                qpos = self._retargeter.optimizer.solve(
+                native_transformed = self._retargeter.transform_native_keypoints(
+                    native_keypoints,
+                    frame_keypoints=frame_keypoints,
+                )
+                native_target = self._geometry.native_25_target_keypoints(native_transformed)
+                qpos = self._retargeter.optimizer.solve_native25(
                     target_keypoints,
+                    native_target,
                     last_qpos=self._last_fused_qpos,
                 )
                 qpos = self._retargeter.lp_filter.next(qpos)
@@ -214,11 +222,7 @@ class ManusL20WujiNode(Node):
             self._publish_limited(self._mapper.safe_command)
 
     def _publish_limited(self, command: np.ndarray) -> np.ndarray:
-        limited = (
-            self._limiter.apply(command)
-            if self._command_limiter_enabled
-            else np.asarray(command, dtype=np.uint8)
-        )
+        limited = self._limiter.apply(command)
         message = UInt8MultiArray()
         message.data = [int(value) for value in limited]
         self._command_pub.publish(message)
@@ -266,14 +270,8 @@ class ManusL20WujiNode(Node):
         if self._reported_landmark_contract:
             return
         self._reported_landmark_contract = True
-        # The L20 CMC/MCP mode uses native MCP references for this diagnostic,
-        # even though its IK chain starts at MANUS PIP.
-        palm_indices = (17, 5)
-        palm_width_m = float(np.linalg.norm(keypoints[palm_indices[0]] - keypoints[palm_indices[1]]))
-        if self._manus_layout == "l20_cmc_mcp":
-            long_contract = "PIP,IP,DIP,TIP (L20 CMC,MCP,PIP,TIP)"
-        else:
-            long_contract = "MCP,PIP,DIP,TIP"
+        palm_width_m = float(np.linalg.norm(keypoints[17] - keypoints[5]))
+        long_contract = "MCP,PIP,IP,DIP,TIP (native L20 metacarpals/proximal/middle/distal/tip)"
         contract = f"thumb=CMC,MCP,IP,TIP; long={long_contract}"
         self.get_logger().info(
             "MANUS 21-point contract: order=MediaPipe wrist/thumb/index/middle/ring/pinky, "
@@ -305,22 +303,19 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--landmarks-topic")
     parser.add_argument("--estop-topic", default="/l20/estop")
     parser.add_argument("--manus-transform", default="manus_legacy_wuji")
-    parser.add_argument("--distal-mode", default="dip", choices=("dip", "ip"))
     parser.add_argument(
         "--manus-layout",
-        default="l20_cmc_mcp",
-        choices=("landmark", "metaglove_pro", "l20_cmc_mcp"),
+        default="l20_native_25",
+        choices=("l20_native_25",),
     )
     parser.add_argument("--control-rate", type=float, default=DEFAULT_CONTROL_RATE_HZ)
     parser.add_argument("--watchdog-timeout", type=float, default=DEFAULT_WATCHDOG_TIMEOUT_SEC)
-    parser.add_argument("--disable-command-limiter", action="store_true")
-    parser.add_argument("--thumb-zero-calibration")
     parser.add_argument("--debug-thumb-command", default="false")
     return parser.parse_args(argv)
 
 
 def main(argv: Optional[list[str]] = None) -> None:
-    program_name = sys.argv[0] if sys.argv else "manus_l20_wuji_controller"
+    program_name = sys.argv[0] if sys.argv else "manus_l20_hybrid_controller"
     raw_argv = sys.argv if argv is None else [program_name, *argv]
     args = _parse_args(remove_ros_args(raw_argv)[1:])
     retarget_config = args.retarget_config or _default_config(
@@ -333,7 +328,6 @@ def main(argv: Optional[list[str]] = None) -> None:
     for path in (
         retarget_config,
         command_config,
-        args.thumb_zero_calibration,
     ):
         if path is None:
             continue
@@ -348,13 +342,10 @@ def main(argv: Optional[list[str]] = None) -> None:
         command_topic=args.command_topic,
         landmarks_topic=landmarks_topic,
         manus_transform=args.manus_transform,
-        distal_mode=args.distal_mode,
         manus_layout=args.manus_layout,
         control_rate_hz=args.control_rate,
         watchdog_timeout_sec=args.watchdog_timeout,
         estop_topic=args.estop_topic,
-        command_limiter_enabled=not args.disable_command_limiter,
-        thumb_zero_calibration=args.thumb_zero_calibration,
         debug_thumb_command=_parse_bool(args.debug_thumb_command, "--debug-thumb-command"),
     )
     try:

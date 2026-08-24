@@ -1,6 +1,6 @@
-"""Wuji Hand Retargeting Module.
+"""Wuji L20 retargeting module.
 
-Provides hand pose retargeting from MediaPipe format to Wuji Hand joint angles.
+Provides MANUS companion/native-25 hand retargeting to L20 joint angles.
 
 Main classes:
 - Retargeter: High-level unified interface (recommended)
@@ -10,7 +10,7 @@ Example:
     from wuji_retargeting import Retargeter
 
     retargeter = Retargeter.from_yaml("config/adaptive_manus.yaml", hand_side="right")
-    qpos = retargeter.retarget(raw_keypoints)  # (21, 3) -> (20,)
+    qpos = retargeter.retarget(raw_keypoints)  # (21, 3) -> L20 independent qpos
 """
 
 from .retarget import Retargeter

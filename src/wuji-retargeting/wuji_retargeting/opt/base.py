@@ -192,32 +192,21 @@ class BaseOptimizer(ABC):
 
         # Extract retarget config
         retarget_config = config.get('retarget', {})
-        self.keypoint_layout = str(retarget_config.get('keypoint_layout', 'standard'))
-        if self.keypoint_layout not in ('standard', 'l20_cmc_mcp'):
+        self.keypoint_layout = str(retarget_config.get('keypoint_layout', 'l20_native_25'))
+        if self.keypoint_layout != 'l20_native_25':
             raise ValueError(
-                "retarget.keypoint_layout must be 'standard' or 'l20_cmc_mcp', "
+                "retarget.keypoint_layout must be 'l20_native_25' for the MANUS-L20 stack, "
                 f"got {self.keypoint_layout!r}"
             )
-        # The standard Wuji layout is wrist + MCP/PIP/DIP/TIP. L20 uses a
-        # dedicated four-point chain where long-finger slots are
-        # CMC/MCP/PIP/TIP and are populated from MANUS PIP/IP/DIP/TIP.
-        if self.keypoint_layout == 'l20_cmc_mcp':
-            # Long-finger slots are MANUS PIP/IP/DIP/TIP, which represent
-            # L20 CMC/metacarpals, MCP/proximal, PIP/middle, and TIP. The
-            # thumb retains the standard Wuji CMC/MCP/IP/TIP slots.
-            self._full_origin_indices = [1, 5, 9, 13, 17]
-            self._root_direction_origins = [1, 5, 9, 13, 17]
-            self._root_direction_targets = [2, 6, 10, 14, 18]
-            self._full_first_indices = [2, 6, 10, 14, 18]
-            self._full_second_indices = [3, 7, 11, 15, 19]
-            self._distal_indices = [3, 7, 11, 15, 19]
-        else:
-            self._full_origin_indices = list(self.MP_MCP_INDICES)
-            self._root_direction_origins = list(self.MP_MCP_INDICES)
-            self._root_direction_targets = list(self.MP_PIP_INDICES)
-            self._full_first_indices = list(self.MP_PIP_INDICES)
-            self._full_second_indices = list(self.MP_DIP_INDICES)
-            self._distal_indices = list(self.MP_DIP_INDICES)
+        # The 21-point companion keeps Wuji's standard MCP/PIP/DIP/TIP
+        # semantics for the thumb optimizer. Long fingers use the separate
+        # native-25 objective below.
+        self._full_origin_indices = list(self.MP_MCP_INDICES)
+        self._root_direction_origins = list(self.MP_MCP_INDICES)
+        self._root_direction_targets = list(self.MP_PIP_INDICES)
+        self._full_first_indices = list(self.MP_PIP_INDICES)
+        self._full_second_indices = list(self.MP_DIP_INDICES)
+        self._distal_indices = list(self.MP_DIP_INDICES)
         self.huber_delta = retarget_config.get('huber_delta', 2.0)
         self.norm_delta = retarget_config.get('norm_delta', 0.04)
 
@@ -514,7 +503,7 @@ class BaseOptimizer(ABC):
 
         Args:
             keypoints: (21, 3) MediaPipe keypoints in meters
-            scaling: Global target scale
+            scaling: Global scaling factor
 
         Returns:
             vectors: (5, 3) tip vectors in cm
@@ -544,11 +533,9 @@ class BaseOptimizer(ABC):
     def _compute_root_pip_vectors(self, keypoints: np.ndarray) -> np.ndarray:
         """Compute the MCP->PIP/root direction vectors for five fingers.
 
-        In the standard layout this is CMC/MCP->PIP. In ``l20_cmc_mcp`` long
-        fingers use MANUS PIP->IP. Keeping this reference
-        independent of ``full_hand_origin`` gives the root-direction objective
-        the correct local frame even when the full-hand loss uses wrist-relative
-        vectors.
+        This companion uses the standard Wuji CMC/MCP->PIP contract for the
+        isolated thumb optimizer. The long-finger optimizer uses native-25
+        segment directions instead.
         """
         origins = keypoints[self._root_direction_origins]
         pips = keypoints[self._root_direction_targets]
@@ -564,16 +551,14 @@ class BaseOptimizer(ABC):
 
         Args:
             keypoints: (21, 3) MediaPipe keypoints in meters
-            scaling: (5, 3) target scales for each finger and segment
+            scaling: (5, 3) scaling factors for each finger and segment
             origin: ``wrist`` preserves the legacy global-hand loss. ``mcp``
                 compares each finger in its local MCP frame. A five-entry
                 sequence selects the reference independently for
                 thumb/index/middle/ring/pinky.
 
         Returns:
-            vectors: (15, 3) vectors in cm. Standard layout uses
-            [PIP*5, DIP*5, TIP*5]; the L20 layout uses
-            [MCP*5, PIP*5, TIP*5].
+            vectors: (15, 3) vectors in cm for the 21-point thumb companion.
         """
         if isinstance(origin, str):
             origin_by_finger = [origin] * 5
@@ -591,7 +576,9 @@ class BaseOptimizer(ABC):
         origins[mcp_mask] = keypoints[self._full_origin_indices][mcp_mask]
 
         first_vectors = (keypoints[self._full_first_indices] - origins) * scaling[:, 0:1]
+
         second_vectors = (keypoints[self._full_second_indices] - origins) * scaling[:, 1:2]
+
         tip_vectors = (keypoints[self.MP_TIP_INDICES] - origins) * scaling[:, 2:3]
 
         # Concatenate and convert to cm

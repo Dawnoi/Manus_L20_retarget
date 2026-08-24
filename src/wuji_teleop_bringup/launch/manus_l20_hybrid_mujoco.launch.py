@@ -47,7 +47,6 @@ def generate_launch_description() -> LaunchDescription:
         retarget_filename: str,
         command_filename: str,
         landmarks_topic: str,
-        sim_command_topic: str,
     ) -> Node:
         return Node(
             package="controller",
@@ -63,7 +62,6 @@ def generate_launch_description() -> LaunchDescription:
                     "'", LaunchConfiguration("mujoco_pythonpath"), ":",
                     LaunchConfiguration("pin_cmeel_prefix"), "/lib/python3.10/site-packages:",
                     LaunchConfiguration("conda_retarget_site"), ":",
-                    LaunchConfiguration("wuji_pythonpath"), ":",
                     EnvironmentVariable("PYTHONPATH", default_value=""), "'",
                 ]),
                 "LD_LIBRARY_PATH": PythonExpression([
@@ -79,27 +77,23 @@ def generate_launch_description() -> LaunchDescription:
                 PathJoinSubstitution([controller_share, "config", command_filename]),
                 "--urdf", LaunchConfiguration(urdf_arg),
                 "--landmarks-topic", landmarks_topic,
-                "--sim-command-topic", sim_command_topic,
                 "--frame", LaunchConfiguration("frame"),
                 "--manus-layout", LaunchConfiguration("manus_layout"),
                 "--filter-alpha", LaunchConfiguration("filter_alpha"),
                 "--thumb-sim-mode", LaunchConfiguration("thumb_sim_mode"),
-                "--debug-long-fingers", LaunchConfiguration("debug_long_fingers"),
             ],
         )
 
     return LaunchDescription([
-        DeclareLaunchArgument("start_manus_publisher", default_value="true"),
         DeclareLaunchArgument("side", default_value="left", choices=("left", "right")),
         DeclareLaunchArgument("frame", default_value="body"),
         DeclareLaunchArgument(
             "manus_layout",
-            default_value="l20_cmc_mcp",
-            choices=("landmark", "metaglove_pro", "l20_cmc_mcp"),
+            default_value="l20_native_25",
+            choices=("l20_native_25",),
         ),
         DeclareLaunchArgument("filter_alpha", default_value="1.0"),
         DeclareLaunchArgument("thumb_sim_mode", default_value="angles"),
-        DeclareLaunchArgument("debug_long_fingers", default_value="false"),
         DeclareLaunchArgument(
             "l20_left_urdf",
             default_value=EnvironmentVariable("L20_LEFT_URDF", default_value=local_left_urdf),
@@ -114,13 +108,11 @@ def generate_launch_description() -> LaunchDescription:
             default_value=right_calibration_default,
         ),
         DeclareLaunchArgument("mujoco_pythonpath", default_value=EnvironmentVariable("MUJOCO_PYTHONPATH", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages")),
-        DeclareLaunchArgument("wuji_pythonpath", default_value=EnvironmentVariable("WUJI_RETARGETING_PYTHONPATH", default_value="")),
         DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages/cmeel.prefix")),
         DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages")),
         Node(
             package="manus_ros2", executable="manus_data_publisher", name="manus_data_publisher",
             output="screen", emulate_tty=True,
-            condition=IfCondition(LaunchConfiguration("start_manus_publisher")),
             parameters=[
                 {"load_calibration": True},
                 {"left_calibration_path": LaunchConfiguration("left_calibration_path")},
@@ -133,7 +125,6 @@ def generate_launch_description() -> LaunchDescription:
             "retarget_manus_l20_left.yaml",
             "l20_command_left.yaml",
             "/manus/left/mediapipe_landmarks",
-            "/l20/left/sim_command",
         ),
         simulation_node(
             "right",
@@ -141,6 +132,5 @@ def generate_launch_description() -> LaunchDescription:
             "retarget_manus_l20_right.yaml",
             "l20_command_right.yaml",
             "/manus/right/mediapipe_landmarks",
-            "/l20/right/sim_command",
         ),
     ])

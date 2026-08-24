@@ -40,11 +40,8 @@ def generate_launch_description() -> LaunchDescription:
     ]
 
     side = LaunchConfiguration("side")
-    def component_condition(requested: str, enabled_argument: str) -> IfCondition:
-        return IfCondition(PythonExpression([
-            "'", side, "' == '", requested, "' and '",
-            LaunchConfiguration(enabled_argument), "' == 'true'",
-        ]))
+    def side_condition(requested: str) -> IfCondition:
+        return IfCondition(PythonExpression(["'", side, "' == '", requested, "'"]))
 
     def hardware_nodes(
         requested_side: str,
@@ -61,7 +58,7 @@ def generate_launch_description() -> LaunchDescription:
                 name=f"manus_l20_hybrid_{requested_side}",
                 output="screen",
                 emulate_tty=True,
-                condition=component_condition(requested_side, "start_controller"),
+                condition=side_condition(requested_side),
                 additional_env={
                     "L20_LEFT_URDF": LaunchConfiguration("l20_left_urdf"),
                     "L20_RIGHT_URDF": LaunchConfiguration("l20_right_urdf"),
@@ -69,7 +66,6 @@ def generate_launch_description() -> LaunchDescription:
                         "'", LaunchConfiguration("pin_cmeel_prefix"),
                         "/lib/python3.10/site-packages:",
                         LaunchConfiguration("conda_retarget_site"), ":",
-                        LaunchConfiguration("wuji_pythonpath"), ":",
                         EnvironmentVariable("PYTHONPATH", default_value=""), "'",
                     ]),
                     "LD_LIBRARY_PATH": PythonExpression([
@@ -86,9 +82,7 @@ def generate_launch_description() -> LaunchDescription:
                     "--command-topic", command_topic,
                     "--manus-layout", LaunchConfiguration("manus_layout"),
                     "--control-rate", LaunchConfiguration("control_rate"),
-                    "--thumb-zero-calibration", LaunchConfiguration("thumb_zero_calibration"),
                     "--debug-thumb-command", LaunchConfiguration("debug_thumb_command"),
-                    "--disable-command-limiter",
                 ],
             ),
             Node(
@@ -97,7 +91,7 @@ def generate_launch_description() -> LaunchDescription:
                 name=f"l20_sdk_command_adapter_{requested_side}",
                 output="screen",
                 emulate_tty=True,
-                condition=component_condition(requested_side, "start_controller"),
+                condition=side_condition(requested_side),
                 arguments=[
                     "--input-topic", command_topic,
                     "--output-topic", sdk_command_topic,
@@ -110,7 +104,7 @@ def generate_launch_description() -> LaunchDescription:
                 name=f"l20_driver_{requested_side}",
                 output="screen",
                 emulate_tty=True,
-                condition=component_condition(requested_side, "start_l20_driver"),
+                condition=side_condition(requested_side),
                 parameters=[{
                     "command_topic": sdk_command_topic,
                     "joint_states_topic": f"/l20/{requested_side}/joint_states",
@@ -127,9 +121,6 @@ def generate_launch_description() -> LaunchDescription:
         ]
 
     return LaunchDescription([
-        DeclareLaunchArgument("start_manus_publisher", default_value="true"),
-        DeclareLaunchArgument("start_controller", default_value="true"),
-        DeclareLaunchArgument("start_l20_driver", default_value="true"),
         DeclareLaunchArgument("side", default_value="left", choices=("left", "right")),
         # Hardware stays opt-in even though this launch includes the driver.
         DeclareLaunchArgument("enable_l20_hardware", default_value="false"),
@@ -137,11 +128,10 @@ def generate_launch_description() -> LaunchDescription:
         DeclareLaunchArgument("control_rate", default_value="60.0"),
         DeclareLaunchArgument(
             "manus_layout",
-            default_value="l20_cmc_mcp",
-            choices=("landmark", "metaglove_pro", "l20_cmc_mcp"),
+            default_value="l20_native_25",
+            choices=("l20_native_25",),
         ),
         DeclareLaunchArgument("debug_thumb_command", default_value="false"),
-        DeclareLaunchArgument("thumb_zero_calibration", default_value=""),
         DeclareLaunchArgument("l20_sdk_root", default_value=EnvironmentVariable("L20_SDK_ROOT", default_value=local_sdk_root)),
         DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value=local_left_urdf)),
         DeclareLaunchArgument("l20_right_urdf", default_value=EnvironmentVariable("L20_RIGHT_URDF", default_value=local_right_urdf)),
@@ -153,13 +143,11 @@ def generate_launch_description() -> LaunchDescription:
                 default_value=PathJoinSubstitution([manus_calibration_root, "Calibration_right.mcal"]),
             ),
         ),
-        DeclareLaunchArgument("wuji_pythonpath", default_value=EnvironmentVariable("WUJI_RETARGETING_PYTHONPATH", default_value="")),
         DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages/cmeel.prefix")),
         DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages")),
         Node(
             package="manus_ros2", executable="manus_data_publisher", name="manus_data_publisher",
             output="screen", emulate_tty=True,
-            condition=IfCondition(LaunchConfiguration("start_manus_publisher")),
             parameters=[
                 {"load_calibration": True},
                 {"left_calibration_path": LaunchConfiguration("left_calibration_path")},

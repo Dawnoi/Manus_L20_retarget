@@ -15,7 +15,7 @@ setup(
         # Install launch files
         (os.path.join('share', package_name, 'launch'),
             glob('launch/*.py')),
-        # Install config files
+        # Install config files used by the active L20 launch files
         (os.path.join('share', package_name, 'config'),
             glob('config/*.yaml')),
     ],
