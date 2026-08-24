@@ -390,9 +390,11 @@ class BaseOptimizer(ABC):
             Optimizer instance
         """
         from .adaptive_analytical import AdaptiveOptimizerAnalytical
+        from .vector import VectorOptimizer
 
         registry = {
             'AdaptiveOptimizerAnalytical': AdaptiveOptimizerAnalytical,
+            'VectorOptimizer': VectorOptimizer,
         }
         opt_type = config.get('optimizer', {}).get('type', 'AdaptiveOptimizerAnalytical')
 
