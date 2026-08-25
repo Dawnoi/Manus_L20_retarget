@@ -59,5 +59,5 @@ Git.
 
 The L20 controller reads `raw_nodes` by `chain_type` and `joint_type`, not by
 raw node IDs. It rejects incomplete, duplicate, non-finite and degenerate
-frames before passing them to native-25 retargeting. See
-`MANUS_L20_WORKFLOW.md` for the exact 21-point and 25-point contracts.
+frames before passing them to the canonical 25-point L20 retargeting path. See
+`MANUS_L20_WORKFLOW.md` for the exact contract.

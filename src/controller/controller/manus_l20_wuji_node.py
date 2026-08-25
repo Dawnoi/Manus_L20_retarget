@@ -1,8 +1,7 @@
 """MANUS glove to LinkerHand L20 controller using Wuji's Retargeter.
 
-The data path is explicit: MANUS raw_nodes become a fixed 21-point thumb
-companion plus a native 25-point long-finger skeleton, then Wuji produces L20
-qpos and the controller emits canonical 20-byte commands.
+The runtime uses one canonical 25-point L20 skeleton and one full-hand Wuji
+optimization problem before emitting canonical 20-byte commands.
 """
 from __future__ import annotations
 
@@ -25,8 +24,7 @@ from .l20_command_mapper import L20CommandMapper, L20CommandRateLimiter
 from .l20_sdk_layout import sdk_command_from_control_command
 from .manus_landmarks import (
     TRANSFORMS,
-    manus_raw_nodes_to_mediapipe,
-    manus_raw_nodes_to_native_manus,
+    manus_raw_nodes_to_l20_25,
     manus_raw_nodes_to_palm_frame_reference,
 )
 
@@ -91,9 +89,8 @@ class ManusL20WujiNode(Node):
         self._limiter.reset(self._mapper.safe_command)
         self._debug_thumb_command = debug_thumb_command
         self._last_thumb_debug_time = 0.0
-        self._latest_keypoints: Optional[np.ndarray] = None
+        self._latest_l20_keypoints: Optional[np.ndarray] = None
         self._latest_frame_keypoints: Optional[np.ndarray] = None
-        self._latest_native_keypoints: Optional[np.ndarray] = None
         # The temporal regularizer follows the command after the optional
         # L20 safety filter, so the optimizer starts from the pose being sent.
         self._last_fused_qpos: Optional[np.ndarray] = None
@@ -126,35 +123,30 @@ class ManusL20WujiNode(Node):
             return
         try:
             raw_nodes = list(msg.raw_nodes)
-            keypoints = manus_raw_nodes_to_mediapipe(
-                raw_nodes,
-                transform=self._manus_transform,
-            )
             frame_keypoints = manus_raw_nodes_to_palm_frame_reference(
                 raw_nodes,
                 transform=self._manus_transform,
             )
-            native_keypoints = manus_raw_nodes_to_native_manus(raw_nodes)
-            native_keypoints = native_keypoints - native_keypoints[0:1]
+            l20_keypoints = manus_raw_nodes_to_l20_25(raw_nodes)
+            l20_keypoints = l20_keypoints - l20_keypoints[0:1]
             transform = TRANSFORMS.get(self._manus_transform)
             if transform is None:
                 raise ValueError(f"unknown MANUS coordinate transform: {self._manus_transform!r}")
-            native_keypoints = native_keypoints @ transform.T
+            l20_keypoints = l20_keypoints @ transform.T
         except ValueError as exc:
             self._log_input_error(f"dropped invalid MANUS skeleton: {exc}")
             return
 
         landmark_message = Float32MultiArray()
-        landmark_message.data = keypoints.astype(np.float32).reshape(-1).tolist()
+        landmark_message.data = l20_keypoints.astype(np.float32).reshape(-1).tolist()
         self._landmarks_pub.publish(landmark_message)
-        self._report_landmark_contract(keypoints)
+        self._report_landmark_contract(l20_keypoints)
 
         with self._input_lock:
             # Keep only the newest full skeleton.  Retargeting stale samples
             # increases latency without improving the control signal.
-            self._latest_keypoints = keypoints
+            self._latest_l20_keypoints = l20_keypoints
             self._latest_frame_keypoints = frame_keypoints
-            self._latest_native_keypoints = native_keypoints
             self._last_input_time = time.monotonic()
 
     def _on_estop(self, msg: Bool) -> None:
@@ -168,12 +160,10 @@ class ManusL20WujiNode(Node):
 
     def _on_timer(self) -> None:
         with self._input_lock:
-            keypoints = self._latest_keypoints
-            self._latest_keypoints = None
+            keypoints = self._latest_l20_keypoints
+            self._latest_l20_keypoints = None
             frame_keypoints = self._latest_frame_keypoints
             self._latest_frame_keypoints = None
-            native_keypoints = self._latest_native_keypoints
-            self._latest_native_keypoints = None
             last_input_time = self._last_input_time
 
         if self._estop:
@@ -183,19 +173,13 @@ class ManusL20WujiNode(Node):
         if keypoints is not None:
             self._watchdog_active = False
             try:
-                transformed = self._retargeter.transform_keypoints(
+                native_transformed = self._retargeter.transform_native_keypoints(
                     keypoints,
                     frame_keypoints=frame_keypoints,
                 )
-                target_keypoints = self._geometry.full_hand_target_keypoints(transformed)
-                native_transformed = self._retargeter.transform_native_keypoints(
-                    native_keypoints,
-                    frame_keypoints=frame_keypoints,
-                )
-                native_target = self._geometry.native_25_target_keypoints(native_transformed)
+                target_keypoints = self._geometry.native_25_target_keypoints(native_transformed)
                 qpos = self._retargeter.optimizer.solve_native25(
                     target_keypoints,
-                    native_target,
                     last_qpos=self._last_fused_qpos,
                 )
                 qpos = self._retargeter.lp_filter.next(qpos)
@@ -276,11 +260,11 @@ class ManusL20WujiNode(Node):
         if self._reported_landmark_contract:
             return
         self._reported_landmark_contract = True
-        palm_width_m = float(np.linalg.norm(keypoints[17] - keypoints[5]))
-        long_contract = "MCP,PIP,IP,DIP,TIP (native L20 metacarpals/proximal/middle/distal/tip)"
+        palm_width_m = float(np.linalg.norm(keypoints[20] - keypoints[5]))
+        long_contract = "MCP,PIP,IP,DIP,TIP (L20 metacarpals/proximal/middle/distal/tip)"
         contract = f"thumb=CMC,MCP,IP,TIP; long={long_contract}"
         self.get_logger().info(
-            "MANUS 21-point contract: order=MediaPipe wrist/thumb/index/middle/ring/pinky, "
+            "MANUS L20 25-point contract: order=wrist/thumb/index/middle/ring/pinky, "
             f"layout={self._manus_layout}, chain={contract}, unit=meters, "
             f"first-frame palm_width={palm_width_m:.4f}m"
         )
@@ -331,7 +315,7 @@ def main(argv: Optional[list[str]] = None) -> None:
     command_config = args.command_config or _default_config(
         f"l20_command_{args.side}.yaml"
     )
-    landmarks_topic = args.landmarks_topic or f"/manus/{args.side}/mediapipe_landmarks"
+    landmarks_topic = args.landmarks_topic or f"/manus/{args.side}/l20_25_landmarks"
     for path in (
         retarget_config,
         command_config,

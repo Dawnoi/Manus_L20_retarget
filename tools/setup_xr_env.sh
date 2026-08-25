@@ -39,6 +39,7 @@ export MUJOCO_PYTHONPATH="$CONDA_RETARGET_SITE"
 export WUJI_L20_ROOT="$workspace_root"
 export L20_SDK_ROOT="$workspace_root/vendor/l20_sdk"
 export L20_LEFT_URDF="$workspace_root/src/l20_description/urdf/linkerhand_L20v10.1_left_wuji_compatible.urdf"
+export L20_RIGHT_URDF="${L20_RIGHT_URDF:-$workspace_root/src/l20_description/urdf/linkerhand_L20v10.1_right.urdf}"
 
 "$xr_prefix/bin/python" - <<'PY'
 import importlib.util
@@ -58,6 +59,7 @@ PY
 echo "WUJI_L20_ROOT=$WUJI_L20_ROOT"
 echo "L20_SDK_ROOT=$L20_SDK_ROOT"
 echo "L20_LEFT_URDF=$L20_LEFT_URDF"
+echo "L20_RIGHT_URDF=$L20_RIGHT_URDF"
 
 # ROS Humble's CMake packages must be configured with the system Python. The
 # runtime PYTHONPATH and conda PATH above are required by controller nodes, but

@@ -7,17 +7,16 @@ from typing import Any
 import numpy as np
 
 
-NATIVE_MANUS_LONG_FINGER_SLOTS = (
+L20_25_LONG_FINGER_SLOTS = (
     (5, 6, 7, 8, 9),
     (10, 11, 12, 13, 14),
     (15, 16, 17, 18, 19),
     (20, 21, 22, 23, 24),
 )
 
-# The L20-native 25-point contract keeps the five joints reported by MANUS
-# for each long finger.  Thumb slots remain the four-point Wuji thumb chain;
-# there is no MANUS thumb IP landmark.
-NATIVE_L20_LONG_FINGER_SLOTS = NATIVE_MANUS_LONG_FINGER_SLOTS
+# The canonical L20 25-point contract uses the calibrated four-point thumb
+# chain CMC/MCP/IP/TIP, followed by five points for every long finger.
+NATIVE_L20_LONG_FINGER_SLOTS = L20_25_LONG_FINGER_SLOTS
 NATIVE_PALM_REFERENCE_SLOTS = (0, 5, 10, 15, 20)
 
 
@@ -25,26 +24,26 @@ def scale_native_manus_long_fingers(
     keypoints: np.ndarray,
     target_chain_lengths: np.ndarray,
 ) -> np.ndarray:
-    """Scale native MANUS long-finger chains to target arc lengths.
+    """Scale canonical L20 long-finger chains to target arc lengths.
 
-    The input is the wrist-relative native MANUS skeleton (25 points). Each
+    The input is the wrist-relative canonical L20 skeleton (25 points). Each
     long finger is scaled independently about the wrist using the sum of its
     bone lengths, not its current wrist-to-tip chord. This keeps segment
     lengths constant while the finger bends. The helper is display-only; it
-    does not alter the 21-point skeleton sent to Wuji IK.
+    does not alter the target sent to the unified Wuji IK objective.
     """
     values = np.asarray(keypoints, dtype=np.float64)
     targets = np.asarray(target_chain_lengths, dtype=np.float64)
     if values.shape != (25, 3):
-        raise ValueError(f"expected native MANUS keypoints with shape (25, 3), got {values.shape}")
+        raise ValueError(f"expected canonical L20 keypoints with shape (25, 3), got {values.shape}")
     if targets.shape != (4,) or not np.isfinite(targets).all() or np.any(targets <= 0.0):
         raise ValueError("target chain lengths must contain four positive finite values")
     if not np.isfinite(values).all():
-        raise ValueError("native MANUS keypoints contain non-finite coordinates")
+        raise ValueError("canonical L20 keypoints contain non-finite coordinates")
 
     scaled = values.copy()
     wrist = scaled[0].copy()
-    for finger_index, slots in enumerate(NATIVE_MANUS_LONG_FINGER_SLOTS):
+    for finger_index, slots in enumerate(L20_25_LONG_FINGER_SLOTS):
         points = np.vstack([wrist, scaled[np.asarray(slots, dtype=np.int64)]])
         current_length = float(np.linalg.norm(np.diff(points, axis=0), axis=1).sum())
         if current_length <= 1e-8:
@@ -67,6 +66,12 @@ class L20RetargetGeometry:
     native_neutral_keypoints: np.ndarray | None = None
     native_long_segment_lengths: np.ndarray | None = None
     native_long_segment_directions: np.ndarray | None = None
+    # Cartesian bias applied to the thumb's downstream target points, in the
+    # transformed Wuji frame and meters. The CMC root remains anchored to L20.
+    thumb_target_offset_m: np.ndarray | None = None
+    # Per-long-finger Cartesian bias applied to each complete target chain.
+    # Translating all five points keeps that target chain's segment lengths.
+    long_finger_target_offset_m: np.ndarray | None = None
 
     @classmethod
     def from_retargeter(cls, retargeter: Any) -> "L20RetargetGeometry":
@@ -94,6 +99,14 @@ class L20RetargetGeometry:
             native_neutral_keypoints=native_neutral_keypoints,
             native_long_segment_lengths=native_lengths,
             native_long_segment_directions=native_directions,
+            thumb_target_offset_m=np.asarray(
+                getattr(retargeter, "thumb_target_offset_m", np.zeros(3)),
+                dtype=np.float64,
+            ).copy(),
+            long_finger_target_offset_m=np.asarray(
+                getattr(retargeter, "long_finger_target_offset_m", np.zeros((4, 3))),
+                dtype=np.float64,
+            ).copy(),
         )
 
     def full_hand_target_keypoints(self, keypoints: np.ndarray) -> np.ndarray:
@@ -122,10 +135,10 @@ class L20RetargetGeometry:
         return target
 
     def native_25_target_keypoints(self, keypoints: np.ndarray) -> np.ndarray:
-        """Rebuild a fixed-length L20-native 25-point target.
+        """Rebuild a fixed-length canonical L20 25-point target.
 
-        ``keypoints`` must use the MANUS-native layout: wrist, four thumb
-        joints, then five joints for each long finger.  The long-finger root
+        ``keypoints`` must use the canonical layout: wrist, thumb
+        CMC/MCP/IP/TIP, then five points for each long finger. The long-finger root
         (MANUS MCP -> L20 ``metacarpals``) is anchored at the neutral L20
         position.  The four remaining segment directions come directly from
         MANUS MCP->PIP, PIP->IP, IP->DIP, and DIP->TIP, while every segment
@@ -139,8 +152,8 @@ class L20RetargetGeometry:
         the L20 palm frame; independently normalizing each segment would only
         fix bone lengths and would leave the palm scale/orientation mismatch.
 
-        The thumb continues to use the existing four-point Wuji geometry and
-        is intentionally excluded from this native long-finger registration.
+        The thumb uses the established four-point Wuji geometry and is
+        intentionally excluded from long-finger palm registration.
         """
         source = np.asarray(keypoints, dtype=np.float64)
         if source.shape != (25, 3):
@@ -169,6 +182,22 @@ class L20RetargetGeometry:
         target[1:5] = self._fixed_chain_target(
             source[0:5], neutral[0:5], self.segment_lengths[0], self.segment_directions[0]
         )[1:5]
+        if self.thumb_target_offset_m is not None:
+            thumb_offset = np.asarray(self.thumb_target_offset_m, dtype=np.float64)
+            if thumb_offset.shape != (3,) or not np.isfinite(thumb_offset).all():
+                raise ValueError("thumb_target_offset_m must contain three finite values")
+            # Keep CMC fixed. A common translation of all four points would be
+            # removed by full_hand_origin=mcp and would only affect the overlay.
+            target[2:5] += thumb_offset
+
+        long_offset = None
+        if self.long_finger_target_offset_m is not None:
+            long_offset = np.asarray(self.long_finger_target_offset_m, dtype=np.float64)
+            if long_offset.shape != (4, 3) or not np.isfinite(long_offset).all():
+                raise ValueError(
+                    "long_finger_target_offset_m must have shape (4, 3) "
+                    "with finite values"
+                )
 
         # Register all four long-finger chains in one palm-space transform.
         # Do this after the thumb source has been copied so the thumb path is
@@ -187,6 +216,10 @@ class L20RetargetGeometry:
                 )
                 previous = previous + direction * lengths[finger_index, segment_index]
                 target[to_slot] = previous
+            if long_offset is not None:
+                # Translate the complete target chain. This is a position
+                # offset, not a change to any target bone length.
+                target[np.asarray(slots, dtype=np.int64)] += long_offset[finger_index]
         return target
 
     def _fixed_chain_target(
@@ -314,7 +347,7 @@ def _register_native_long_fingers_to_l20_palm(
         return values.copy()
 
     registered = values.copy()
-    long_slots = np.asarray(NATIVE_MANUS_LONG_FINGER_SLOTS, dtype=np.int64).reshape(-1)
+    long_slots = np.asarray(L20_25_LONG_FINGER_SLOTS, dtype=np.int64).reshape(-1)
     registered[long_slots] = (
         (values[long_slots] - source_center) @ rotation * scale + target_center
     )

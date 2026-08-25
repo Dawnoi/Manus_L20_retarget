@@ -4,9 +4,10 @@ import numpy as np
 import pytest
 
 from controller.manus_landmarks import (
+    L20_25_JOINTS,
     WUJI_21_JOINTS,
     manus_raw_nodes_to_mediapipe,
-    manus_raw_nodes_to_native_manus,
+    manus_raw_nodes_to_l20_25,
     manus_raw_nodes_to_palm_frame_reference,
 )
 
@@ -58,12 +59,20 @@ def test_native_25_keeps_standard_21_companion_for_thumb_pipeline():
     np.testing.assert_allclose(landmarks[8], [0.02, 0.07, 0.0])
 
 
-def test_native_manus_view_preserves_both_ip_and_dip():
-    landmarks = manus_raw_nodes_to_native_manus(_complete_nodes())
+def test_l20_25_uses_the_single_canonical_contract():
+    landmarks = manus_raw_nodes_to_l20_25(_complete_nodes())
     assert landmarks.shape == (25, 3)
-    # Thumb has no IP and occupies 1..4; index occupies 5..9.
+    assert L20_25_JOINTS["Thumb"] == ("CMC", "MCP", "IP", "TIP")
+    assert L20_25_JOINTS["Index"] == ("MCP", "PIP", "IP", "DIP", "TIP")
+    # The raw MANUS thumb MCP/PIP/DIP/TIP values populate the canonical
+    # CMC/MCP/IP/TIP slots; index keeps both IP and DIP.
+    np.testing.assert_allclose(landmarks[1], [0.0, 0.0, 0.0])
+    np.testing.assert_allclose(landmarks[2], [0.0, 0.02, 0.0])
+    np.testing.assert_allclose(landmarks[3], [0.0, 0.05, 0.0])
+    np.testing.assert_allclose(landmarks[4], [0.0, 0.07, 0.0])
     np.testing.assert_allclose(landmarks[7], [0.02, 0.04, 0.0])
     np.testing.assert_allclose(landmarks[8], [0.02, 0.05, 0.0])
+    np.testing.assert_allclose(landmarks[9], [0.02, 0.07, 0.0])
 
 
 def test_palm_frame_reference_uses_native_mcp_not_layout_slots():

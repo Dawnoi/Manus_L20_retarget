@@ -100,23 +100,21 @@ class PartitionedFingerOptimizer:
 
     def solve_native25(
         self,
-        thumb_keypoints: np.ndarray,
         native_keypoints: np.ndarray,
         last_qpos: Optional[np.ndarray] = None,
     ) -> np.ndarray:
-        """Solve the calibrated thumb and native five-point long fingers.
+        """Solve a single canonical 25-point target in partitioned mode.
 
-        The thumb keeps Wuji's established 21-point objective. Long fingers
-        are solved by the native-25 objective, so MANUS MCP/PIP/IP/DIP/TIP
-        map to the corresponding L20 metacarpals/proximal/middle/distal/tip
-        links without compressing the chain first.
+        This path derives the old 21-point thumb view internally, while the
+        long-finger solver consumes the same canonical 25-point target. The
+        input contract is therefore still one 25-point skeleton; only the
+        optimizer state is partitioned to preserve the calibrated thumb
+        branch.
         """
-        thumb_values = np.asarray(thumb_keypoints, dtype=np.float64)
         native_values = np.asarray(native_keypoints, dtype=np.float64)
-        if thumb_values.shape != (21, 3):
-            raise ValueError(f"expected thumb keypoints with shape (21, 3), got {thumb_values.shape}")
         if native_values.shape != (25, 3):
             raise ValueError(f"expected native keypoints with shape (25, 3), got {native_values.shape}")
+        thumb_values = _native25_to_companion21(native_values)
         previous = self.last_qpos if last_qpos is None else np.asarray(last_qpos)
         thumb_qpos = self.thumb_optimizer.solve(thumb_values, last_qpos=previous)
         long_solver = getattr(self.long_optimizer, "solve_native25", None)
@@ -153,6 +151,22 @@ class PartitionedFingerOptimizer:
     def __getattr__(self, name):
         """Expose the regular optimizer attributes to existing callers."""
         return getattr(self.thumb_optimizer, name)
+
+
+def _native25_to_companion21(native_keypoints: np.ndarray) -> np.ndarray:
+    """Build the legacy 21-point view from a canonical Native-25 target."""
+    values = np.asarray(native_keypoints, dtype=np.float64)
+    if values.shape != (25, 3):
+        raise ValueError(f"expected native keypoints with shape (25, 3), got {values.shape}")
+
+    companion = np.zeros((21, 3), dtype=np.float64)
+    companion[0] = values[0]
+    companion[1:5] = values[1:5]
+    for source_start, target_start in zip((5, 10, 15, 20), (5, 9, 13, 17)):
+        companion[target_start:target_start + 4] = values[
+            [source_start, source_start + 1, source_start + 3, source_start + 4]
+        ]
+    return companion
 
 
 class Retargeter:
@@ -250,6 +264,14 @@ class Retargeter:
         self.thumb_cmc_mcp_zero_offset_deg = self._parse_rotation3(
             retarget_config.get('thumb_cmc_mcp_zero_offset_deg', {}),
             "retarget.thumb_cmc_mcp_zero_offset_deg",
+        )
+        self.thumb_target_offset_m = self._parse_vector3(
+            retarget_config.get('thumb_target_offset_m', [0.0, 0.0, 0.0]),
+            "retarget.thumb_target_offset_m",
+        )
+        self.long_finger_target_offset_m = self._parse_long_target_offsets(
+            retarget_config.get('long_finger_target_offset_m', {}),
+            "retarget.long_finger_target_offset_m",
         )
         self.thumb_wrist_cmc_length_scale = float(
             retarget_config.get('thumb_wrist_cmc_length_scale', 1.0)
@@ -548,6 +570,10 @@ class Retargeter:
 
     @staticmethod
     def _parse_rotation3(value: object, name: str) -> np.ndarray:
+        return Retargeter._parse_vector3(value, name)
+
+    @staticmethod
+    def _parse_vector3(value: object, name: str) -> np.ndarray:
         axes = ("x", "y", "z")
         if value is None or value == {}:
             return np.zeros(3, dtype=np.float64)
@@ -558,6 +584,26 @@ class Retargeter:
         if values.shape != (3,) or not np.isfinite(values).all():
             raise ValueError(f"{name} must contain three finite values: x, y, z")
         return values
+
+    @staticmethod
+    def _parse_long_target_offsets(value: object, name: str) -> np.ndarray:
+        """Parse index/middle/ring/pinky target offsets in meters."""
+        names = ("index", "middle", "ring", "pinky")
+        if value is None or value == {}:
+            return np.zeros((4, 3), dtype=np.float64)
+        if isinstance(value, dict):
+            rows = [value.get(finger, [0.0, 0.0, 0.0]) for finger in names]
+        else:
+            rows = value
+        offsets = np.asarray(rows, dtype=np.float64)
+        if offsets.shape == (3,):
+            offsets = np.repeat(offsets[None, :], 4, axis=0)
+        if offsets.shape != (4, 3) or not np.isfinite(offsets).all():
+            raise ValueError(
+                f"{name} must contain four finite [x, y, z] values "
+                "for index, middle, ring, and pinky"
+            )
+        return offsets
 
     def _apply_thumb_wrist_cmc_rotation(self, keypoints: np.ndarray) -> np.ndarray:
         """Rotate the whole thumb chain around the wrist, moving wrist->CMC angle."""

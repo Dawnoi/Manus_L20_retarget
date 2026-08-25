@@ -5,8 +5,8 @@ launch files support `side:=left` and `side:=right`.
 
 ```text
 MANUS SDK -> manus_ros2 -> ManusGlove/raw_nodes
-          -> 21-point thumb companion + native-25 long fingers
-          -> Wuji Retargeter / AdaptiveOptimizerAnalytical
+          -> one canonical L20 25-point skeleton
+          -> Wuji Retargeter / one AdaptiveOptimizerAnalytical problem
           -> canonical L20 uint8[20]
           -> MuJoCo or SDK adapter -> L20 CAN
 ```
@@ -76,7 +76,7 @@ MuJoCo thumb mode: the thumb keeps its calibrated continuous qpos while the
 four long fingers use the L20 command mapping. MuJoCo never sends CAN.
 
 Useful non-motion diagnostics are `filter_alpha`, `frame`, and the published
-`/manus/{side}/mediapipe_landmarks` and `/l20/{side}/sim_joint_states` topics.
+`/manus/{side}/l20_25_landmarks` and `/l20/{side}/sim_joint_states` topics.
 They are not additional control paths.
 
 ## Hardware
@@ -110,31 +110,22 @@ watchdog timeout or software e-stop.
 ## Native-25 Contract
 
 The MANUS converter reads `chain_type` and `joint_type`, never raw node IDs.
-The fixed 21-point companion is retained for the calibrated thumb optimizer:
+The active L20 runtime uses one fixed 25-point contract:
 
 ```text
 0       wrist
-1..4    thumb: MANUS MCP/PIP/DIP/TIP -> Wuji CMC/MCP/IP/TIP
-5..8    index: MCP/PIP/DIP/TIP
-9..12   middle: MCP/PIP/DIP/TIP
-13..16  ring: MCP/PIP/DIP/TIP
-17..20  pinky: MCP/PIP/DIP/TIP
-```
-
-The native 25-point skeleton is used for the four long-finger objective:
-
-```text
-0       wrist
-1..4    thumb: MCP/PIP/DIP/TIP
+1..4    thumb: CMC/MCP/IP/TIP
 5..9    index: MCP/PIP/IP/DIP/TIP
 10..14  middle: MCP/PIP/IP/DIP/TIP
 15..19  ring: MCP/PIP/IP/DIP/TIP
 20..24  pinky: MCP/PIP/IP/DIP/TIP
 ```
 
-MANUS MCP/PIP/IP/DIP/TIP therefore targets the L20 metacarpals/proximal/
-middle/distal/tip links. L20 distal links remain mechanically coupled by the
-URDF mimic declarations; native-25 does not create extra hardware joints.
+The four raw MANUS thumb nodes MCP/PIP/DIP/TIP are interpreted as the
+calibrated L20 CMC/MCP/IP/TIP chain. Long-finger MANUS MCP/PIP/IP/DIP/TIP
+targets the L20 metacarpals/proximal/middle/distal/tip links. L20 distal links
+remain mechanically coupled by the URDF mimic declarations; the 25-point
+contract does not create extra hardware joints.
 
 Incomplete, duplicate, non-finite, or degenerate frames are dropped before
 retargeting. The palm frame always uses wrist, index MCP, and middle MCP.

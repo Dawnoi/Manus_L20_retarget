@@ -163,6 +163,85 @@ def test_native_long_segment_geometry_reads_wrist_to_tip_chain():
     np.testing.assert_allclose(directions[:, 1:, 2], 1.0)
 
 
+def test_native_thumb_target_offset_moves_downstream_points_only():
+    neutral = np.zeros((25, 3), dtype=np.float64)
+    native_lengths = np.ones((4, 5), dtype=np.float64)
+    native_directions = np.zeros((4, 5, 3), dtype=np.float64)
+    native_directions[:, :, 2] = 1.0
+    geometry = L20RetargetGeometry(
+        neutral_keypoints=np.zeros((21, 3), dtype=np.float64),
+        segment_lengths=np.ones((5, 4), dtype=np.float64),
+        segment_directions=np.zeros((5, 4, 3), dtype=np.float64),
+        native_neutral_keypoints=neutral,
+        native_long_segment_lengths=native_lengths,
+        native_long_segment_directions=native_directions,
+        thumb_target_offset_m=np.asarray([0.0, 0.0, -0.01]),
+    )
+    source = np.zeros((25, 3), dtype=np.float64)
+    source[1:5] = np.asarray([
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, 2.0],
+        [0.0, 0.0, 3.0],
+    ])
+
+    target = geometry.native_25_target_keypoints(source)
+
+    np.testing.assert_allclose(target[1], [0.0, 0.0, 0.0])
+    np.testing.assert_allclose(target[2:5], [
+        [0.0, 0.0, 0.99],
+        [0.0, 0.0, 1.99],
+        [0.0, 0.0, 2.99],
+    ])
+
+
+def test_native_long_finger_target_offset_translates_complete_chain():
+    neutral = np.zeros((25, 3), dtype=np.float64)
+    native_lengths = np.ones((4, 5), dtype=np.float64)
+    native_directions = np.zeros((4, 5, 3), dtype=np.float64)
+    native_directions[:, :, 2] = 1.0
+    long_offsets = np.zeros((4, 3), dtype=np.float64)
+    long_offsets[1] = [0.01, 0.0, -0.02]
+    geometry = L20RetargetGeometry(
+        neutral_keypoints=np.zeros((21, 3), dtype=np.float64),
+        segment_lengths=np.ones((5, 4), dtype=np.float64),
+        segment_directions=np.zeros((5, 4, 3), dtype=np.float64),
+        native_neutral_keypoints=neutral,
+        native_long_segment_lengths=native_lengths,
+        native_long_segment_directions=native_directions,
+        long_finger_target_offset_m=long_offsets,
+    )
+    source = np.zeros((25, 3), dtype=np.float64)
+    source[10:15] = np.asarray([
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, 2.0],
+        [0.0, 0.0, 3.0],
+        [0.0, 0.0, 4.0],
+    ])
+
+    target = geometry.native_25_target_keypoints(source)
+
+    np.testing.assert_allclose(target[10], [0.01, 0.0, -0.02])
+    np.testing.assert_allclose(target[11:15], [
+        [0.01, 0.0, 0.98],
+        [0.01, 0.0, 1.98],
+        [0.01, 0.0, 2.98],
+        [0.01, 0.0, 3.98],
+    ])
+    np.testing.assert_allclose(
+        np.linalg.norm(np.diff(target[10:15], axis=0), axis=1),
+        1.0,
+    )
+    np.testing.assert_allclose(target[5:10], [
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, 2.0],
+        [0.0, 0.0, 3.0],
+        [0.0, 0.0, 4.0],
+    ])
+
+
 def test_native_palm_registration_restores_scale_and_keeps_thumb_untouched():
     neutral = np.zeros((25, 3), dtype=np.float64)
     roots = (5, 10, 15, 20)

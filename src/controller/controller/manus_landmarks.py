@@ -1,8 +1,9 @@
-"""Strict MANUS raw-skeleton to MediaPipe-landmark conversion.
+"""Strict MANUS raw-skeleton conversion for the L20 canonical 25-point layout.
 
 MANUS raw node ids are not a stable skeleton contract.  The ROS message also
 publishes semantic ``chain_type`` and ``joint_type`` fields, so this module
-uses those fields and produces the 21 points expected by ``wuji_retargeting``.
+uses those fields and produces the canonical 25 points expected by the L20
+retargeting path.
 It has no ROS dependency and is deliberately suitable for recorded-bag tests.
 """
 from __future__ import annotations
@@ -33,9 +34,17 @@ WUJI_21_JOINTS = {
     "Pinky": ("MCP", "PIP", "DIP", "TIP"),
 }
 
-# MANUS-native display contract: wrist followed by every reported joint on
-# each finger. Unlike Wuji's 21-point input, long fingers preserve IP and DIP
-# separately. MANUS does not publish an IP node for the thumb.
+# L20's canonical 25-point contract: wrist followed by the calibrated thumb
+# chain and the complete five-point long-finger chains. MANUS names the raw
+# thumb nodes MCP/PIP/DIP/TIP, but the L20 mapping intentionally interprets
+# those four positions as CMC/MCP/IP/TIP.
+L20_25_JOINTS = {
+    "Thumb": ("CMC", "MCP", "IP", "TIP"),
+    "Index": ("MCP", "PIP", "IP", "DIP", "TIP"),
+    "Middle": ("MCP", "PIP", "IP", "DIP", "TIP"),
+    "Ring": ("MCP", "PIP", "IP", "DIP", "TIP"),
+    "Pinky": ("MCP", "PIP", "IP", "DIP", "TIP"),
+}
 NATIVE_MANUS_JOINTS = {
     "Thumb": ("MCP", "PIP", "DIP", "TIP"),
     "Index": ("MCP", "PIP", "IP", "DIP", "TIP"),
@@ -43,11 +52,11 @@ NATIVE_MANUS_JOINTS = {
     "Ring": ("MCP", "PIP", "IP", "DIP", "TIP"),
     "Pinky": ("MCP", "PIP", "IP", "DIP", "TIP"),
 }
-NATIVE_MANUS_SLOTS = {}
+L20_25_SLOTS = {}
 _native_offset = 1
 for _native_chain in FINGER_CHAINS:
     _native_count = len(NATIVE_MANUS_JOINTS[_native_chain])
-    NATIVE_MANUS_SLOTS[_native_chain] = tuple(
+    L20_25_SLOTS[_native_chain] = tuple(
         range(_native_offset, _native_offset + _native_count)
     )
     _native_offset += _native_count
@@ -73,13 +82,12 @@ def manus_raw_nodes_to_mediapipe(
     *,
     transform: str = "manus_legacy_wuji",
 ) -> np.ndarray:
-    """Build the fixed 21-point companion used by the native-25 thumb IK.
+    """Build the legacy 21-point companion for generic Wuji callers.
 
     The thumb slots are Wuji's ``CMC, MCP, IP, TIP`` and receive MANUS's
     ``MCP, PIP, DIP, TIP`` nodes in order. Long-finger slots use the ordinary
-    ``MCP, PIP, DIP, TIP`` contract. The complete native MANUS five-point
-    long-finger contract is built separately by
-    ``manus_raw_nodes_to_native_manus``. Incomplete,
+    ``MCP, PIP, DIP, TIP`` contract. The active L20 runtime does not use this
+    compatibility view; it uses ``manus_raw_nodes_to_l20_25``. Incomplete,
     duplicate, non-finite, or degenerate skeletons raise ``ValueError``;
     callers must drop that frame rather than sending invented zero points to
     the optimizer.
@@ -133,12 +141,16 @@ def manus_raw_nodes_to_mediapipe(
     return landmarks @ matrix.T
 
 
-def manus_raw_nodes_to_native_manus(raw_nodes: Iterable[object]) -> np.ndarray:
-    """Return MANUS's complete wrist + five-joint-per-finger skeleton.
+def manus_raw_nodes_to_l20_25(raw_nodes: Iterable[object]) -> np.ndarray:
+    """Return the canonical L20 wrist + 25-point skeleton.
 
-    The result is a ``(25, 3)`` array: thumb ``MCP, PIP, DIP, TIP`` and four
-    long fingers ``MCP, PIP, IP, DIP, TIP``. It is the native-25 IK input for
-    long fingers and is also used by the MuJoCo overlay.
+    The result is a ``(25, 3)`` array with this fixed semantic layout:
+
+    ``wrist; thumb CMC/MCP/IP/TIP; index/middle/ring/pinky MCP/PIP/IP/DIP/TIP``.
+
+    The thumb values come from MANUS's raw MCP/PIP/DIP/TIP nodes in that order;
+    the first value is the established L20 CMC interpretation. The result is
+    used by both the unified IK objective and the MuJoCo overlay.
     """
     chains: dict[str, dict[str, np.ndarray]] = {chain: {} for chain in FINGER_CHAINS}
     hand_root: np.ndarray | None = None
@@ -157,7 +169,7 @@ def manus_raw_nodes_to_native_manus(raw_nodes: Iterable[object]) -> np.ndarray:
         chains[chain][joint] = position
 
     landmarks = np.empty((25, 3), dtype=np.float64)
-    for chain, slots in NATIVE_MANUS_SLOTS.items():
+    for chain, slots in L20_25_SLOTS.items():
         chain_nodes = chains[chain]
         joints = NATIVE_MANUS_JOINTS[chain]
         missing = [joint for joint in joints if joint not in chain_nodes]
@@ -169,7 +181,13 @@ def manus_raw_nodes_to_native_manus(raw_nodes: Iterable[object]) -> np.ndarray:
     landmarks[0] = hand_root if hand_root is not None else np.mean(
         landmarks[[5, 10, 15, 20]], axis=0
     )
+    validate_native_l20_landmarks(landmarks)
     return landmarks
+
+
+# Compatibility alias for tools and recorded-bag tests that used the earlier
+# descriptive name. The returned layout is now the canonical L20 25-point map.
+manus_raw_nodes_to_native_manus = manus_raw_nodes_to_l20_25
 
 
 def manus_raw_nodes_to_palm_frame_reference(
@@ -186,7 +204,7 @@ def manus_raw_nodes_to_palm_frame_reference(
     matrix = TRANSFORMS.get(transform)
     if matrix is None:
         raise ValueError(f"unknown MANUS coordinate transform: {transform!r}")
-    native = manus_raw_nodes_to_native_manus(raw_nodes)
+    native = manus_raw_nodes_to_l20_25(raw_nodes)
     references = native[[0, 5, 10]].copy()
     references -= references[0:1]
     return references @ matrix.T
@@ -213,6 +231,29 @@ def validate_mediapipe_landmarks(
     palm_width = np.linalg.norm(values[17] - values[5])
     if palm_width <= 1e-7:
         raise ValueError("MANUS palm landmarks are degenerate")
+
+
+def validate_native_l20_landmarks(landmarks: np.ndarray) -> None:
+    """Raise ``ValueError`` unless the canonical 25-point skeleton is usable."""
+    values = np.asarray(landmarks, dtype=np.float64)
+    if values.shape != (25, 3):
+        raise ValueError(
+            f"expected native L20 landmarks with shape (25, 3), got {values.shape}"
+        )
+    if not np.isfinite(values).all():
+        raise ValueError("native L20 landmarks contain non-finite coordinates")
+
+    chains = ((1, 2, 3, 4), (5, 6, 7, 8, 9),
+              (10, 11, 12, 13, 14), (15, 16, 17, 18, 19),
+              (20, 21, 22, 23, 24))
+    for chain_index, slots in enumerate(chains):
+        segment_lengths = np.linalg.norm(np.diff(values[list(slots)], axis=0), axis=1)
+        if np.any(segment_lengths <= 1e-7):
+            raise ValueError(f"native L20 chain {chain_index} is degenerate")
+
+    palm_width = np.linalg.norm(values[20] - values[5])
+    if palm_width <= 1e-7:
+        raise ValueError("native L20 palm landmarks are degenerate")
 
 
 def _canonical_chain(value: object) -> str | None:

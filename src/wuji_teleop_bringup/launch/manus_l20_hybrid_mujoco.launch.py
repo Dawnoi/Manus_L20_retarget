@@ -124,13 +124,13 @@ def generate_launch_description() -> LaunchDescription:
             "l20_left_urdf",
             "retarget_manus_l20_left.yaml",
             "l20_command_left.yaml",
-            "/manus/left/mediapipe_landmarks",
+            "/manus/left/l20_25_landmarks",
         ),
         simulation_node(
             "right",
             "l20_right_urdf",
             "retarget_manus_l20_right.yaml",
             "l20_command_right.yaml",
-            "/manus/right/mediapipe_landmarks",
+            "/manus/right/l20_25_landmarks",
         ),
     ])

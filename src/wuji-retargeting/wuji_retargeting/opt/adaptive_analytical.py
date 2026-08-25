@@ -189,6 +189,13 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 'retarget.native_25_position_weights must contain five '
                 'non-negative finite values for metacarpals/proximal/middle/distal/tip'
             )
+        self.w_long_finger_target_offset = _positive_finite_config(
+            retarget_config.get('w_long_finger_target_offset', 1.0),
+            'retarget.w_long_finger_target_offset',
+        )
+        self.long_finger_target_offset_m = _parse_long_target_offsets(
+            retarget_config.get('long_finger_target_offset_m', {})
+        )
         self.native_25_direction_weights = np.asarray(
             retarget_config.get(
                 'native_25_direction_weights', [8.0, 4.0, 2.0, 4.0]
@@ -401,19 +408,14 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         native_keypoints: np.ndarray,
         last_qpos: Optional[np.ndarray] = None,
     ) -> np.ndarray:
-        """Solve active long fingers against L20's five-point native target.
+        """Solve the canonical L20 25-point target with one NLopt problem.
 
-        Native slots retain MANUS's long-finger topology:
-        MCP/PIP/IP/DIP/TIP. They are already rebuilt to L20 segment lengths
-        by ``L20RetargetGeometry``, so this objective compares those points
-        directly to L20 metacarpals/proximal/middle/distal/tip FK positions.
-        The mechanically mimicked distal point contributes a loss but never
-        gains an independent degree of freedom.
+        The target layout is wrist, thumb CMC/MCP/IP/TIP, then four complete
+        MCP/PIP/IP/DIP/TIP long-finger chains. The thumb keeps its calibrated
+        local full-hand loss while the long fingers use the native direction
+        objective. All active fingers share one FK/Jacobian evaluation and
+        one temporal regularizer.
         """
-        if self._active_finger_mask[0]:
-            raise ValueError(
-                'solve_native25 is for a long-finger optimizer; isolate the thumb first'
-            )
         values = np.asarray(native_keypoints, dtype=np.float64)
         if values.shape != (25, 3) or not np.isfinite(values).all():
             raise ValueError(f'expected finite native keypoints with shape (25, 3), got {values.shape}')
@@ -468,7 +470,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         qpos: np.ndarray,
         native_keypoints: np.ndarray,
     ) -> float:
-        """Return the native-25 long-finger Cartesian objective value."""
+        """Return the unified canonical 25-point objective value."""
         values = np.asarray(native_keypoints, dtype=np.float64)
         if values.shape != (25, 3) or not np.isfinite(values).all():
             raise ValueError(f'expected finite native keypoints with shape (25, 3), got {values.shape}')
@@ -483,14 +485,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         target_keypoints_cm: np.ndarray,
         last_qpos: Optional[np.ndarray],
     ) -> tuple[float, np.ndarray]:
-        """Evaluate native long-finger segment losses and their gradient.
-
-        Native-25 uses the MANUS MCP->PIP segment to solve L20 MCP roll/pitch,
-        then uses PIP->IP for L20 PIP flexion. Segment directions are the
-        primary objective so downstream flexion errors cannot rotate the MCP
-        to compensate for a Cartesian endpoint mismatch. Position weights are
-        retained as an optional compatibility term and default to zero.
-        """
+        """Evaluate the unified thumb and long-finger 25-point objective."""
         values = np.asarray(qpos, dtype=np.float64)
         self.robot.compute_forward_kinematics(values)
         positions = np.asarray(
@@ -504,24 +499,83 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         total_loss = 0.0
         total_grad = np.zeros(self.num_joints, dtype=np.float64)
         target = np.asarray(target_keypoints_cm, dtype=np.float64)
-        native_slots = (
+        long_slots = (
             (5, 6, 7, 8, 9),
             (10, 11, 12, 13, 14),
             (15, 16, 17, 18, 19),
             (20, 21, 22, 23, 24),
         )
-        active_fingers = int(np.count_nonzero(self._active_finger_mask[1:]))
-        active_weight = float(
+
+        # The thumb uses the same local CMC/MCP/IP/TIP vectors as the
+        # calibrated 21-point path, but reads them from the unified target.
+        if self._active_finger_mask[0]:
+            thumb_link_indices = (
+                self.link1_indices[0],
+                self.link3_indices[0],
+                self.link4_indices[0],
+                self.task_indices[0],
+            )
+            thumb_scales = self.segment_scaling[0]
+            thumb_origin_position = (
+                positions[thumb_link_indices[0]]
+                if self._full_hand_mcp_mask[0]
+                else positions[self.origin_indices[0]]
+            )
+            thumb_origin_jacobian = (
+                jacobians[thumb_link_indices[0]]
+                if self._full_hand_mcp_mask[0]
+                else jacobians[self.origin_indices[0]]
+            )
+            thumb_mask = np.asarray(
+                [not self.thumb_skip_pip, True, True], dtype=bool
+            )
+            thumb_term_count = int(np.count_nonzero(thumb_mask))
+            if thumb_term_count:
+                thumb_target_origin = (
+                    target[1] if self._full_hand_mcp_mask[0] else target[0]
+                )
+                for term_index, (slot, link_index, enabled) in enumerate(
+                    zip((2, 3, 4), thumb_link_indices[1:], thumb_mask)
+                ):
+                    if not enabled:
+                        continue
+                    robot_vector = positions[link_index] - thumb_origin_position
+                    target_vector = (
+                        target[slot] - thumb_target_origin
+                    ) * thumb_scales[term_index]
+                    difference = robot_vector - target_vector
+                    distance = float(np.linalg.norm(difference))
+                    total_loss += self.w_full_hand * huber_loss_np(
+                        distance, self.huber_delta
+                    ) / thumb_term_count
+                    if distance > 1e-8:
+                        coefficient = (
+                            self.w_full_hand
+                            * huber_loss_grad_np(distance, self.huber_delta)
+                            / thumb_term_count
+                        )
+                        jacobian = (
+                            jacobians[link_index]
+                            - thumb_origin_jacobian
+                        )
+                        total_grad += coefficient * (
+                            (difference / distance) @ jacobian
+                        )
+
+        active_long_fingers = int(np.count_nonzero(self._active_finger_mask[1:]))
+        active_long_weight = float(
             (
                 self.native_25_position_weights.sum()
                 + self.native_25_direction_weights.sum()
             )
-            * active_fingers
+            * active_long_fingers
         )
-        if active_weight <= 0.0:
-            raise ValueError('solve_native25 requires at least one active long finger')
+        if active_long_fingers and active_long_weight <= 0.0:
+            raise ValueError(
+                'solve_native25 requires positive long-finger position or direction weights'
+            )
 
-        for finger_offset, slots in enumerate(native_slots, start=1):
+        for finger_offset, slots in enumerate(long_slots, start=1):
             if not self._active_finger_mask[finger_offset]:
                 continue
             link_indices = (
@@ -531,18 +585,47 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 self.native_distal_indices[finger_offset],
                 self.task_indices[finger_offset],
             )
+            if (
+                self.w_long_finger_target_offset > 0.0
+                and np.any(np.abs(self.long_finger_target_offset_m[finger_offset - 1]) > 1e-12)
+            ):
+                # A rigidly translated target chain keeps all segment
+                # directions unchanged. Use Cartesian position terms for the
+                # configured bias so it changes L20 pose instead of only
+                # perturbing the MCP direction/yaw term.
+                for slot, link_index in zip(slots[1:], link_indices[1:]):
+                    difference = positions[link_index] - target[slot]
+                    distance = float(np.linalg.norm(difference))
+                    total_loss += (
+                        self.w_long_finger_target_offset
+                        * huber_loss_np(distance, self.huber_delta)
+                        / active_long_weight
+                    )
+                    if distance > 1e-8:
+                        coefficient = (
+                            self.w_long_finger_target_offset
+                            * huber_loss_grad_np(distance, self.huber_delta)
+                            / active_long_weight
+                        )
+                        total_grad += coefficient * (
+                            (difference / distance) @ jacobians[link_index]
+                        )
             for slot, link_index, weight in zip(
                 slots, link_indices, self.native_25_position_weights):
                 if weight == 0.0:
                     continue
                 difference = positions[link_index] - target[slot]
                 distance = float(np.linalg.norm(difference))
-                total_loss += float(weight) * huber_loss_np(distance, self.huber_delta) / active_weight
+                total_loss += (
+                    float(weight)
+                    * huber_loss_np(distance, self.huber_delta)
+                    / active_long_weight
+                )
                 if distance > 1e-8:
                     coefficient = (
                         float(weight)
                         * huber_loss_grad_np(distance, self.huber_delta)
-                        / active_weight
+                        / active_long_weight
                     )
                     total_grad += coefficient * ((difference / distance) @ jacobians[link_index])
 
@@ -571,7 +654,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 total_loss += (
                     float(weight)
                     * huber_loss_np(distance, self.huber_delta_dir)
-                    / active_weight
+                    / active_long_weight
                 )
                 if distance <= 1e-8:
                     continue
@@ -582,7 +665,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 coefficient = (
                     float(weight)
                     * huber_loss_grad_np(distance, self.huber_delta_dir)
-                    / active_weight
+                    / active_long_weight
                 )
                 total_grad += coefficient * (
                     (difference / distance)
@@ -601,6 +684,16 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
             penalty = np.maximum(self.soft_min - flex_qpos, 0.0)
             total_loss += self.w_hyper * np.sum(penalty ** 2)
             total_grad[self._active_flex_idx] += self.w_hyper * (-2.0 * penalty)
+
+        if self.w_couple != 0.0:
+            pip_q = values[self._active_pip_idx]
+            dip_q = values[self._active_dip_idx]
+            difference = dip_q - self.couple_ratio * pip_q
+            total_loss += self.w_couple * np.sum(difference ** 2)
+            total_grad[self._active_dip_idx] += self.w_couple * (2.0 * difference)
+            total_grad[self._active_pip_idx] += (
+                self.w_couple * (-2.0 * self.couple_ratio * difference)
+            )
         return float(total_loss), total_grad
 
     def _get_native25_objective(
@@ -954,6 +1047,26 @@ def _positive_finite_config(value: object, name: str) -> float:
     if not np.isfinite(result) or result < 0.0:
         raise ValueError(f"{name} must be a finite non-negative scalar")
     return result
+
+
+def _parse_long_target_offsets(value: object) -> np.ndarray:
+    """Parse index/middle/ring/pinky target offsets in meters."""
+    names = ('index', 'middle', 'ring', 'pinky')
+    if value is None or value == {}:
+        return np.zeros((4, 3), dtype=np.float64)
+    if isinstance(value, dict):
+        rows = [value.get(finger, [0.0, 0.0, 0.0]) for finger in names]
+    else:
+        rows = value
+    offsets = np.asarray(rows, dtype=np.float64)
+    if offsets.shape == (3,):
+        offsets = np.repeat(offsets[None, :], 4, axis=0)
+    if offsets.shape != (4, 3) or not np.isfinite(offsets).all():
+        raise ValueError(
+            'retarget.long_finger_target_offset_m must contain four finite '
+            '[x, y, z] values for index, middle, ring, and pinky'
+        )
+    return offsets
 
 def _parse_optimize_fingers(value: object) -> tuple[str, ...]:
     """Parse the optional hybrid finger selection from retarget YAML."""

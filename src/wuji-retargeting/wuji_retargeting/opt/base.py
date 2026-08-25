@@ -198,9 +198,8 @@ class BaseOptimizer(ABC):
                 "retarget.keypoint_layout must be 'l20_native_25' for the MANUS-L20 stack, "
                 f"got {self.keypoint_layout!r}"
             )
-        # The 21-point companion keeps Wuji's standard MCP/PIP/DIP/TIP
-        # semantics for the thumb optimizer. Long fingers use the separate
-        # native-25 objective below.
+        # Generic Wuji's 21-point helpers remain available for compatibility;
+        # the active L20 path uses the canonical 25-point objective below.
         self._full_origin_indices = list(self.MP_MCP_INDICES)
         self._root_direction_origins = list(self.MP_MCP_INDICES)
         self._root_direction_targets = list(self.MP_PIP_INDICES)
@@ -535,9 +534,9 @@ class BaseOptimizer(ABC):
     def _compute_root_pip_vectors(self, keypoints: np.ndarray) -> np.ndarray:
         """Compute the MCP->PIP/root direction vectors for five fingers.
 
-        This companion uses the standard Wuji CMC/MCP->PIP contract for the
-        isolated thumb optimizer. The long-finger optimizer uses native-25
-        segment directions instead.
+        This helper uses the standard Wuji CMC/MCP->PIP contract for generic
+        21-point callers. The active L20 path uses canonical 25-point segment
+        directions instead.
         """
         origins = keypoints[self._root_direction_origins]
         pips = keypoints[self._root_direction_targets]

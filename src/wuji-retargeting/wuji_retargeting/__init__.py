@@ -1,6 +1,6 @@
 """Wuji L20 retargeting module.
 
-Provides MANUS companion/native-25 hand retargeting to L20 joint angles.
+Provides canonical MANUS 25-point hand retargeting to L20 joint angles.
 
 Main classes:
 - Retargeter: High-level unified interface (recommended)

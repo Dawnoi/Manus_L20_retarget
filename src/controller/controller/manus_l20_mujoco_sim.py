@@ -23,12 +23,10 @@ from .l20_command_mapper import L20CommandMapper
 from .l20_geometry import (
     L20RetargetGeometry,
     native_l20_keypoints_from_fk,
-    robot_keypoints_from_fk,
 )
 from .manus_landmarks import (
     TRANSFORMS,
-    manus_raw_nodes_to_mediapipe,
-    manus_raw_nodes_to_native_manus,
+    manus_raw_nodes_to_l20_25,
     manus_raw_nodes_to_palm_frame_reference,
 )
 
@@ -94,26 +92,22 @@ class ManusL20MujocoSim(Node):
                 side,
                 viz_config={
                     "native_manus": {
-                        # Draw native MANUS long-finger chains in cyan. The
-                        # overlay is display-only and does not enter IK.
+                        # Draw the raw canonical 25-point MANUS/L20 skeleton.
+                        # The overlay is display-only and does not enter IK.
                         "enabled": True,
                         "color": [1.0, 0.9, 0.0, 0.90],
                         "line_color": [1.0, 0.9, 0.0, 0.85],
                         "point_size": 0.0045,
                         "line_width": 0.0025,
-                        # The native skeleton is first put through the same
-                        # MANUS coordinate transform as the 21-point input.
-                        # This display rotation then aligns it with MuJoCo.
-                        # Native-25 data has already passed through the same
-                        # MANUS-to-Wuji transform as the IK input.
+                        # The 25-point data has already passed through the
+                        # configured MANUS basis conversion.
                         "rotation_xyz": [0.0, 0.0, 0.0],
                         "mirror": [1.0, 1.0, 1.0],
                     },
                     "mediapipe_input": {
-                        # Yellow is the exact 21-point skeleton used by
-                        # Wuji after the MANUS-to-L20 frame transform. It
-                        # shares the wrist frame and orientation with the
-                        # cyan L20-length target below.
+                        # Retained as an optional generic visualization layer;
+                        # the active L20 path uses the canonical 25-point
+                        # target layer below.
                         "enabled": True,
                         "color": [1.0, 0.9, 0.0, 0.90],
                         "line_color": [1.0, 0.9, 0.0, 0.85],
@@ -153,14 +147,12 @@ class ManusL20MujocoSim(Node):
             self._thumb_chain_available = True
         except ValueError as exc:
             self.get_logger().warn(f"L20 extended thumb target overlay unavailable: {exc}")
-        self._latest_keypoints: Optional[np.ndarray] = None
+        self._latest_l20_keypoints: Optional[np.ndarray] = None
         self._latest_frame_keypoints: Optional[np.ndarray] = None
-        self._latest_native_manus_keypoints: Optional[np.ndarray] = None
         # Keep the optimizer's temporal prior aligned with the final pose
         # that MuJoCo displays after optional L20 byte inversion.
         self._last_fused_qpos: Optional[np.ndarray] = None
         self._overlay_native_manus_keypoints: Optional[np.ndarray] = None
-        self._overlay_keypoints: Optional[np.ndarray] = None
         self._overlay_scaled_keypoints: Optional[np.ndarray] = None
         self._overlay_scaled_thumb_keypoints: Optional[np.ndarray] = None
         self._overlay_robot_keypoints: Optional[np.ndarray] = None
@@ -191,60 +183,45 @@ class ManusL20MujocoSim(Node):
             return
         try:
             raw_nodes = list(msg.raw_nodes)
-            keypoints = manus_raw_nodes_to_mediapipe(
-                raw_nodes,
-                transform=self._manus_transform,
-            )
             frame_keypoints = manus_raw_nodes_to_palm_frame_reference(
                 raw_nodes,
                 transform=self._manus_transform,
             )
-            # Match the 21-point conversion exactly: the configured MANUS
-            # basis conversion happens before Wuji estimates the palm frame.
-            native_keypoints = manus_raw_nodes_to_native_manus(raw_nodes)
-            native_keypoints = native_keypoints - native_keypoints[0:1]
+            l20_keypoints = manus_raw_nodes_to_l20_25(raw_nodes)
+            l20_keypoints = l20_keypoints - l20_keypoints[0:1]
             native_transform = TRANSFORMS.get(self._manus_transform)
             if native_transform is None:
                 raise ValueError(f"unknown MANUS coordinate transform: {self._manus_transform!r}")
-            native_keypoints = native_keypoints @ native_transform.T
+            l20_keypoints = l20_keypoints @ native_transform.T
         except ValueError as exc:
             self._log_error(f"dropped invalid MANUS skeleton: {exc}")
             return
 
         landmarks = Float32MultiArray()
-        landmarks.data = keypoints.astype(np.float32).reshape(-1).tolist()
+        landmarks.data = l20_keypoints.astype(np.float32).reshape(-1).tolist()
         self._landmarks_pub.publish(landmarks)
-        self._latest_keypoints = keypoints
+        self._latest_l20_keypoints = l20_keypoints
         self._latest_frame_keypoints = frame_keypoints
-        self._latest_native_manus_keypoints = native_keypoints
 
     def step(self) -> None:
         """Apply only the newest MANUS frame and keep the viewer responsive."""
-        keypoints = self._latest_keypoints
-        self._latest_keypoints = None
+        keypoints = self._latest_l20_keypoints
+        self._latest_l20_keypoints = None
         frame_keypoints = self._latest_frame_keypoints
         self._latest_frame_keypoints = None
-        native_keypoints = self._latest_native_manus_keypoints
-        self._latest_native_manus_keypoints = None
         if keypoints is None:
             return
         try:
-            overlay_keypoints = self._retargeter.transform_keypoints(
-                keypoints,
-                frame_keypoints=frame_keypoints,
-            )
-            overlay_scaled_keypoints = self._geometry.full_hand_target_keypoints(overlay_keypoints)
             transformed_native_keypoints = self._retargeter.transform_native_keypoints(
-                native_keypoints,
+                keypoints,
                 frame_keypoints=frame_keypoints,
             )
             native_target_keypoints = self._geometry.native_25_target_keypoints(
                 transformed_native_keypoints
             )
-            # Drive MuJoCo with the same fixed-length native-25 target that is
-            # shown in the overlay.
+            # Drive MuJoCo with the same fixed-length canonical 25-point target
+            # that is shown in the overlay.
             qpos = self._retargeter.optimizer.solve_native25(
-                overlay_scaled_keypoints,
                 native_target_keypoints,
                 last_qpos=self._last_fused_qpos,
             )
@@ -261,12 +238,13 @@ class ManusL20MujocoSim(Node):
             comparison_qpos = angle_qpos
             self._write_mujoco_qpos(simulated_qpos)
             mujoco.mj_forward(self._model, self._data)
-            # The extended cyan thumb is a diagnostic overlay of the actual
-            # solved L20 mechanism. Read its current FK after mimic joints have
-            # been applied, so every cyan point coincides with the L20 model.
+            # Keep the cyan thumb as the full L20 mechanism chain. The
+            # canonical 25-point target has only four thumb landmarks and
+            # intentionally does not expose the intermediate base links.
             overlay_scaled_thumb_keypoints = self._l20_thumb_fk_keypoints(simulated_qpos)
-            self._overlay_keypoints = overlay_keypoints
-            self._overlay_native_manus_keypoints = transformed_native_keypoints
+            self._overlay_native_manus_keypoints = (
+                keypoints - keypoints[0:1]
+            )
             self._overlay_native_target_keypoints = native_target_keypoints.copy()
             native_link_naming = dict(self._retargeter.config["optimizer"]["link_naming"])
             native_link_naming["flex_link_naming"] = self._retargeter.config[
@@ -277,15 +255,9 @@ class ManusL20MujocoSim(Node):
                 native_link_naming,
                 comparison_qpos,
             )
-            scaled_thumb_overlay = overlay_scaled_keypoints.copy()
-            scaled_thumb_overlay[5:] = np.nan
-            self._overlay_scaled_keypoints = scaled_thumb_overlay
+            self._overlay_scaled_keypoints = None
             self._overlay_scaled_thumb_keypoints = overlay_scaled_thumb_keypoints
-            self._overlay_robot_keypoints = robot_keypoints_from_fk(
-                self._retargeter.optimizer.robot,
-                self._retargeter.config["optimizer"]["link_naming"],
-                comparison_qpos,
-            )
+            self._overlay_robot_keypoints = None
             self._publish_joint_state()
         except Exception as exc:
             self._log_error(f"retargeting frame dropped: {exc}")
@@ -338,7 +310,7 @@ class ManusL20MujocoSim(Node):
             self._skeleton_drawer.draw(
                 scene,
                 native_manus_kp=self._overlay_native_manus_keypoints,
-                mediapipe_kp=self._overlay_keypoints,
+                mediapipe_kp=None,
                 scaled_kp=self._overlay_scaled_keypoints,
                 scaled_thumb_kp=self._overlay_scaled_thumb_keypoints,
                 robot_keypoints=self._overlay_robot_keypoints,
@@ -551,7 +523,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         side=args.side,
         retarget_config=str(Path(retarget_config).expanduser()),
         urdf_path=urdf_path,
-        landmarks_topic=args.landmarks_topic or f"/manus/{args.side}/mediapipe_landmarks",
+        landmarks_topic=args.landmarks_topic or f"/manus/{args.side}/l20_25_landmarks",
         manus_transform=args.manus_transform,
         manus_layout=args.manus_layout,
         filter_alpha=args.filter_alpha,

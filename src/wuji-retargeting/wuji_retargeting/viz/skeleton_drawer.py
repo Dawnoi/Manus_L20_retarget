@@ -67,28 +67,28 @@ SKELETON_CONNECTIONS = [
     (5, 9), (9, 13), (13, 17),
 ]
 
-# Complete MANUS diagnostic skeleton. Thumb has MCP/PIP/DIP/TIP; long fingers
-# have MCP/PIP/IP/DIP/TIP. The extra IP has no one-to-one L20 task link.
-NATIVE_MANUS_CONNECTIONS = [
+# Canonical L20 25-point skeleton. Thumb uses CMC/MCP/IP/TIP and long fingers
+# use MCP/PIP/IP/DIP/TIP.
+L20_25_CONNECTIONS = [
     (0, 1), (1, 2), (2, 3), (3, 4),
 ]
 for _start in (5, 10, 15, 20):
-    NATIVE_MANUS_CONNECTIONS.extend([
+    L20_25_CONNECTIONS.extend([
         (0, _start),
         (_start, _start + 1),
         (_start + 1, _start + 2),
         (_start + 2, _start + 3),
         (_start + 3, _start + 4),
     ])
-NATIVE_MANUS_CONNECTIONS.extend([(5, 10), (10, 15), (15, 20)])
+L20_25_CONNECTIONS.extend([(5, 10), (10, 15), (15, 20)])
 
 # Finger index ranges for highlight
 FINGER_KEYPOINT_RANGES = {
     "thumb": [1, 2, 3, 4],
-    "index": [5, 6, 7, 8],
-    "middle": [9, 10, 11, 12],
-    "ring": [13, 14, 15, 16],
-    "pinky": [17, 18, 19, 20],
+    "index": [5, 6, 7, 8, 9],
+    "middle": [10, 11, 12, 13, 14],
+    "ring": [15, 16, 17, 18, 19],
+    "pinky": [20, 21, 22, 23, 24],
 }
 
 # MediaPipe index -> robot link name
@@ -298,7 +298,7 @@ class SkeletonDrawer:
         self.highlight_indices = set()
         for name in finger_names:
             if name == "all":
-                self.highlight_indices = set(range(21))
+                self.highlight_indices = set(range(25))
                 return
             indices = FINGER_KEYPOINT_RANGES.get(name, [])
             self.highlight_indices.update(indices)
@@ -327,8 +327,8 @@ class SkeletonDrawer:
             scene: MuJoCo scene (viewer.user_scn)
             native_manus_kp: (25, 3) complete MANUS skeleton in wrist-relative
                 coordinates: thumb has four and long fingers have five points
-            mediapipe_kp: (21, 3) Wuji-frame input keypoints
-            scaled_kp: (21, 3) scaled keypoints in wrist frame
+            mediapipe_kp: optional legacy (21, 3) Wuji-frame input keypoints
+            scaled_kp: optional legacy (21, 3) scaled keypoints in wrist frame
             scaled_thumb_kp: optional extended thumb chain in wrist frame
             pinch_alphas: (5,) alpha values per finger
             native_target_kp: optional fixed-length L20 native (25, 3) target
@@ -350,16 +350,27 @@ class SkeletonDrawer:
             if self.draw_skeleton_lines:
                 self._draw_lines(
                     scene, world_kp, cfg["line_color"], cfg["line_width"],
-                    NATIVE_MANUS_CONNECTIONS,
+                    L20_25_CONNECTIONS,
                 )
             self._draw_points(scene, world_kp, cfg["color"], cfg["point_size"])
 
         # Layer 2: Wuji-frame input (orange)
         if mediapipe_kp is not None and self.layer_configs["mediapipe_input"]["enabled"]:
-            world_kp = (mediapipe_kp @ wrist_rot.T) + wrist_pos
+            input_values = np.asarray(mediapipe_kp, dtype=np.float64)
+            if input_values.shape not in ((21, 3), (25, 3)):
+                raise ValueError(
+                    f"mediapipe_kp must have shape (21, 3) or (25, 3), got {input_values.shape}"
+                )
+            world_kp = (input_values @ wrist_rot.T) + wrist_pos
             cfg = self.layer_configs["mediapipe_input"]
             if self.draw_skeleton_lines:
-                self._draw_lines(scene, world_kp, cfg["line_color"], cfg["line_width"])
+                self._draw_lines(
+                    scene,
+                    world_kp,
+                    cfg["line_color"],
+                    cfg["line_width"],
+                    L20_25_CONNECTIONS if input_values.shape == (25, 3) else SKELETON_CONNECTIONS,
+                )
             self._draw_points(scene, world_kp, cfg["color"], cfg["point_size"])
 
         # Layer 3: Native-25 target (cyan), with the established 21-point
@@ -369,13 +380,13 @@ class SkeletonDrawer:
             target = np.asarray(native_target_kp, dtype=np.float64)
             if target.shape != (25, 3):
                 raise ValueError(f"native_target_kp must have shape (25, 3), got {target.shape}")
-            target_connections = NATIVE_MANUS_CONNECTIONS
+            target_connections = L20_25_CONNECTIONS
             if scaled_thumb_kp is not None:
                 target = target.copy()
                 target[1:5] = np.nan
                 thumb_indices = {1, 2, 3, 4}
                 target_connections = [
-                    conn for conn in NATIVE_MANUS_CONNECTIONS
+                    conn for conn in L20_25_CONNECTIONS
                     if conn[0] not in thumb_indices and conn[1] not in thumb_indices
                 ]
             world_kp = (target @ wrist_rot.T) + wrist_pos
@@ -449,7 +460,7 @@ class SkeletonDrawer:
                     robot_kp,
                     cfg["line_color"],
                     cfg["line_width"],
-                    NATIVE_MANUS_CONNECTIONS if native_robot else SKELETON_CONNECTIONS,
+                    L20_25_CONNECTIONS if native_robot else SKELETON_CONNECTIONS,
                 )
             self._draw_points(scene, robot_kp, cfg["color"], cfg["point_size"])
 
