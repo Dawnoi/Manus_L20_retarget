@@ -46,7 +46,7 @@ retarget:
   # Position terms remain available for experiments but are disabled here.
   native_25_position_weights: [0.0, 0.0, 0.0, 0.0, 0.0]
   # MCP->PIP, PIP->IP, IP->DIP (mimic), and DIP->TIP direction weights.
-  native_25_direction_weights: [8.0, 4.0, 2.0, 4.0]
+  native_25_direction_weights: [0.0, 2.0, 4.0, 8.0]
   full_hand_origin: mcp
   # The runtime still has one canonical 25-point input skeleton. Keep the
   # calibrated thumb in its own optimizer partition so full-hand convergence
@@ -99,13 +99,13 @@ retarget:
   # Direct Cartesian bias for thumb MCP/IP/TIP targets, in meters, expressed
   # in the transformed Wuji frame. CMC stays anchored to the L20 base.
   thumb_target_offset_m: [0.02, 0.0, -0.01]
-  # Direct Cartesian bias for complete long-finger target chains, in meters.
-  # Order is index, middle, ring, pinky; each target chain moves rigidly.
+  # Direct Cartesian bias for long-finger PIP/IP/DIP/TIP targets, in meters.
+  # The MCP root remains fixed. Order is index, middle, ring, pinky.
   long_finger_target_offset_m:
     index:  [0.0, 0.0, 0.02]
     middle: [0.0, 0.0, 0.02]
     ring:   [0.0, 0.0, 0.02]
-    pinky:  [0.0, 0.0, -0.02]
+    pinky:  [0.0, 0.0, 0.0]
   # Per-long-finger 3D rotation around each MCP root, degrees. Use y to tune
   # each cyan finger's up/down pitch independently after the global rotation.
   long_finger_rotation_deg:

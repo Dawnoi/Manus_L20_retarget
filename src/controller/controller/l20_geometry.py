@@ -69,8 +69,8 @@ class L20RetargetGeometry:
     # Cartesian bias applied to the thumb's downstream target points, in the
     # transformed Wuji frame and meters. The CMC root remains anchored to L20.
     thumb_target_offset_m: np.ndarray | None = None
-    # Per-long-finger Cartesian bias applied to each complete target chain.
-    # Translating all five points keeps that target chain's segment lengths.
+    # Per-long-finger Cartesian bias applied to the four downstream target
+    # points (PIP/IP/DIP/TIP). The MCP root remains anchored to L20.
     long_finger_target_offset_m: np.ndarray | None = None
 
     @classmethod
@@ -217,9 +217,10 @@ class L20RetargetGeometry:
                 previous = previous + direction * lengths[finger_index, segment_index]
                 target[to_slot] = previous
             if long_offset is not None:
-                # Translate the complete target chain. This is a position
-                # offset, not a change to any target bone length.
-                target[np.asarray(slots, dtype=np.int64)] += long_offset[finger_index]
+                # Keep MCP fixed and bias only the downstream target points.
+                # This makes the setting a direct target offset instead of a
+                # rigid palm/CMC translation.
+                target[np.asarray(slots[1:], dtype=np.int64)] += long_offset[finger_index]
         return target
 
     def _fixed_chain_target(

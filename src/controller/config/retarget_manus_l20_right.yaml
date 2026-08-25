@@ -103,8 +103,8 @@ retarget:
   # Direct Cartesian bias for thumb MCP/IP/TIP targets, in meters, expressed
   # in the transformed Wuji frame. CMC stays anchored to the L20 base.
   thumb_target_offset_m: [0.02, 0.0, -0.01]
-  # Direct Cartesian bias for complete long-finger target chains, in meters.
-  # Order is index, middle, ring, pinky; each target chain moves rigidly.
+  # Direct Cartesian bias for long-finger PIP/IP/DIP/TIP targets, in meters.
+  # The MCP root remains fixed. Order is index, middle, ring, pinky.
   long_finger_target_offset_m:
     index:  [0.0, 0.0, 0.02]
     middle: [0.0, 0.0, 0.02]

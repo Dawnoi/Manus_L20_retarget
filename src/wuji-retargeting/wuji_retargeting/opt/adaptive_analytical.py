@@ -589,10 +589,10 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 self.w_long_finger_target_offset > 0.0
                 and np.any(np.abs(self.long_finger_target_offset_m[finger_offset - 1]) > 1e-12)
             ):
-                # A rigidly translated target chain keeps all segment
-                # directions unchanged. Use Cartesian position terms for the
-                # configured bias so it changes L20 pose instead of only
-                # perturbing the MCP direction/yaw term.
+                # The geometry builder keeps MCP fixed and offsets only the
+                # downstream target points. Use Cartesian position terms for
+                # this bias so it changes the L20 pose instead of only
+                # perturbing a direction/yaw term.
                 for slot, link_index in zip(slots[1:], link_indices[1:]):
                     difference = positions[link_index] - target[slot]
                     distance = float(np.linalg.norm(difference))
