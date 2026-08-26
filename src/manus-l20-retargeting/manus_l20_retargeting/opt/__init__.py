@@ -2,6 +2,7 @@
 
 from .base import (
     BaseOptimizer,
+    FingerGroupLPFilter,
     LPFilter,
     TimingStats,
     M_TO_CM,
@@ -15,6 +16,7 @@ __all__ = [
     "BaseOptimizer",
     "AdaptiveOptimizerAnalytical",
     "VectorOptimizer",
+    "FingerGroupLPFilter",
     "LPFilter",
     "TimingStats",
     "M_TO_CM",

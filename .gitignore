@@ -48,3 +48,4 @@ src/l20_description/meshes/
 *.tmp
 *.bak
 *.log
+log.txt

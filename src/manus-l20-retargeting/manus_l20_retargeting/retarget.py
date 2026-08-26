@@ -16,12 +16,11 @@ from __future__ import annotations
 from copy import deepcopy
 from pathlib import Path
 from typing import Optional, Tuple
-import warnings
 
 import numpy as np
 import yaml
 
-from .opt import BaseOptimizer, LPFilter
+from .opt import BaseOptimizer, FingerGroupLPFilter, LPFilter
 from .mediapipe import apply_mediapipe_transformations
 
 
@@ -39,13 +38,6 @@ class PartitionedFingerOptimizer:
         retarget_config = config.setdefault("retarget", {})
         all_fingers = ("thumb", "index", "middle", "ring", "pinky")
         configured = retarget_config.get("ik_fingers")
-        if configured is None and "wuji_ik_fingers" in retarget_config:
-            warnings.warn(
-                "retarget.wuji_ik_fingers is deprecated; use retarget.ik_fingers",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            configured = retarget_config["wuji_ik_fingers"]
         if configured is None:
             configured = all_fingers
         configured = tuple(str(value).strip().lower() for value in configured)
@@ -164,7 +156,7 @@ class PartitionedFingerOptimizer:
 
 
 def _native25_to_companion21(native_keypoints: np.ndarray) -> np.ndarray:
-    """Build the legacy 21-point view from a canonical Native-25 target."""
+    """Build the generic 21-point companion view from a Native-25 target."""
     values = np.asarray(native_keypoints, dtype=np.float64)
     if values.shape != (25, 3):
         raise ValueError(f"expected native keypoints with shape (25, 3), got {values.shape}")
@@ -233,9 +225,25 @@ class Retargeter:
         else:
             self.optimizer = BaseOptimizer.from_config(config)
 
-        # Create low-pass filter
+        # Create low-pass filter.  The legacy single ``lp_alpha`` remains the
+        # fallback for old configs and for qpos dimensions outside the two
+        # finger groups.
         lp_alpha = retarget_config.get('lp_alpha', 0.2)
-        self.lp_filter = LPFilter(lp_alpha)
+        thumb_lp_alpha = retarget_config.get('thumb_lp_alpha', lp_alpha)
+        long_finger_lp_alpha = retarget_config.get(
+            'long_finger_lp_alpha', lp_alpha
+        )
+        filter_groups = self._resolve_filter_groups(self.optimizer)
+        if filter_groups is None:
+            self.lp_filter = LPFilter(lp_alpha)
+        else:
+            self.lp_filter = FingerGroupLPFilter(
+                thumb_alpha=thumb_lp_alpha,
+                long_finger_alpha=long_finger_lp_alpha,
+                thumb_indices=filter_groups[0],
+                long_finger_indices=filter_groups[1],
+                fallback_alpha=lp_alpha,
+            )
 
         # Rotation adjustment
         self.rotation_xyz = retarget_config.get('mediapipe_rotation', {})
@@ -810,6 +818,34 @@ class Retargeter:
     def reset_filter(self):
         """Reset low-pass filter state."""
         self.lp_filter.reset()
+
+    @staticmethod
+    def _resolve_filter_groups(optimizer):
+        """Return thumb/long-finger qpos groups when the optimizer exposes them."""
+        thumb_indices = getattr(optimizer, "thumb_qpos_indices", None)
+        long_indices = getattr(optimizer, "long_qpos_indices", None)
+        if thumb_indices is not None and long_indices is not None:
+            return np.asarray(thumb_indices, dtype=np.int64), np.asarray(
+                long_indices, dtype=np.int64
+            )
+
+        finger_indices = getattr(optimizer, "_finger_qpos_indices", None)
+        if finger_indices is None:
+            return None
+        thumb_indices = finger_indices.get("thumb")
+        long_parts = [
+            finger_indices.get(name)
+            for name in ("index", "middle", "ring", "pinky")
+            if finger_indices.get(name) is not None
+        ]
+        if thumb_indices is None or not long_parts:
+            return None
+        long_indices = np.concatenate(long_parts)
+        if np.asarray(thumb_indices).size == 0 or long_indices.size == 0:
+            return None
+        return np.asarray(thumb_indices, dtype=np.int64), np.asarray(
+            sorted(set(long_indices.tolist())), dtype=np.int64
+        )
 
     def reset(self):
         """Reset all state (filter and optimizer)."""

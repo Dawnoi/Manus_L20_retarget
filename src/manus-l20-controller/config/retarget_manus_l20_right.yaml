@@ -1,26 +1,30 @@
-# MANUS -> analytical retargeting -> LinkerHand L20 (left).
+# MANUS -> analytical retargeting -> LinkerHand L20 (right).
 #
-# Set L20_LEFT_URDF to the vendor L20 compatible URDF before launch, e.g.
-# export L20_LEFT_URDF=/absolute/path/linkerhand_L20v10.1_left.urdf
-# The <mimic> tags must remain in that file: they reduce L20 to its actual
-# independent qpos space and keep FK identical to real motion.
+# The default manus_l20_controller launch uses the local right-hand URDF under
+# src/l20_description/urdf/. Set L20_RIGHT_URDF only to override that path.
+# The right model names the thumb proximal link differently from the other
+# fingers, hence the explicit five-element link lists below.
 optimizer:
   type: AdaptiveOptimizerAnalytical
-  urdf_path: "${L20_LEFT_URDF}"
+  urdf_path: "${L20_RIGHT_URDF}"
   use_mimic_joints: true
   link_naming:
     prefix: ""
     palm: hand_base_link
     fingers: [thumb, index, middle, ring, pinky]
-    link1: ["thumb_metacarpals_base1", "{finger}_metacarpals", "{finger}_metacarpals", "{finger}_metacarpals", "{finger}_metacarpals"]
+    # Use the CMC roll root for the thumb, matching the validated left-hand
+    # chain. Using thumb_metacarpals skips the CMC base and skews the thumb
+    # frame relative to the wrist.
+    link1: [thumb_metacarpals_base1, index_metacarpals, middle_metacarpals, ring_metacarpals, pinky_metacarpals]
     # Native-25 chain: MANUS MCP/PIP/IP/DIP/TIP targets these L20 links.
-    pip: ["thumb_middle", "{finger}_proximal", "{finger}_proximal", "{finger}_proximal", "{finger}_proximal"]
-    dip: ["thumb_distal", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
-    tip: "{finger}_tip"
-  # Flex constraints follow the actual L20 coupled middle/distal links.
+    pip: [thumb_proximal, index_proximal, middle_proximal, ring_proximal, pinky_proximal]
+    dip: [thumb_distal, index_middle, middle_middle, ring_middle, pinky_middle]
+    tip: [thumb_tip, index_tip, middle_tip, ring_tip, pinky_tip]
+  # Keep soft flexion constraints on the actual L20 PIP/DIP frames, rather
+  # than the engineering display slots above.
   flex_link_naming:
-    pip: ["thumb_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle", "{finger}_middle"]
-    dip: ["thumb_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal", "{finger}_distal"]
+    pip: [thumb_proximal, index_middle, middle_middle, ring_middle, pinky_middle]
+    dip: [thumb_distal, index_distal, middle_distal, ring_distal, pinky_distal]
 
 retarget:
   # This is the single runtime MANUS/L20 contract:
@@ -46,7 +50,7 @@ retarget:
   # Position terms remain available for experiments but are disabled here.
   native_25_position_weights: [0.0, 0.0, 0.0, 0.0, 0.0]
   # MCP->PIP, PIP->IP, IP->DIP (mimic), and DIP->TIP direction weights.
-  native_25_direction_weights: [0.0, 2.0, 4.0, 8.0]
+  native_25_direction_weights: [8.0, 4.0, 2.0, 4.0]
   full_hand_origin: mcp
   # The runtime still has one canonical 25-point input skeleton. Keep the
   # calibrated thumb in its own optimizer partition so full-hand convergence
@@ -57,10 +61,15 @@ retarget:
   # when intentionally testing the adaptive thumb pinch branch.
   pinch_thumb_enabled: false
   scaling: 1.0
+  # L20 is mechanically coupled. Do not add the generic PIP/DIP loss.
   w_couple: 0.0
   w_hyper: 0.5
   soft_min: 0.0
-  lp_alpha: 0.20
+  lp_alpha: 0.50
+  # Independent output smoothing: the thumb is intentionally more responsive
+  # than the four long fingers.
+  thumb_lp_alpha: 0.20
+  long_finger_lp_alpha: 0.10
   segment_scaling:
     thumb:  [1.0, 1.0, 1.0]
     index:  [1.0, 1.0, 1.0]
@@ -86,7 +95,6 @@ retarget:
     middle_ring: 0.2
     ring_pinky: 0.25
   # Additional in-plane rotation of the cyan L20 target, in degrees.
-  # Positive values rotate counter-clockwise in the current left-palm view.
   palm_rotation_ccw_deg: 5.0
   # Per-finger in-plane rotation around each MCP/CMC root, degrees.
   # Order: thumb, index, middle, ring, pinky. Positive is counter-clockwise.
@@ -106,14 +114,14 @@ retarget:
     middle: [0.0, 0.0, 0.02]
     ring:   [0.0, 0.0, 0.02]
     pinky:  [0.0, 0.0, 0.0]
-  # Per-long-finger 3D rotation around each MCP root, degrees. Use y to tune
-  # each cyan finger's up/down pitch independently after the global rotation.
+  # Per-long-finger 3D rotation around each MCP root, degrees. For the right
+  # hand, the mirrored palm view requires the in-plane correction to use the
+  # opposite sign from the left-hand calibration. Keep x/y at zero here.
   long_finger_rotation_deg:
     index:  {x: 0.0, y: 0.0, z: 0.0}
     middle: {x: 0.0, y: 0.0, z: 0.0}
     ring:   {x: 0.0, y: 0.0, z: 0.0}
     pinky:  {x: 0.0, y: 0.0, z: 0.0}
-  # Global MANUS-to-L20 palm-frame alignment. In the left L20 frame, X is
-  # normal to the palm: +X rotates the cyan skeleton counterclockwise in the
-  # palm view, correcting the observed clockwise offset against L20 FK.
-  mediapipe_rotation: {x: 9.05, y: -15.0, z: 0.0}
+  # Global MANUS-to-L20 palm-frame alignment, copied from the validated
+  # left-hand calibration.
+  mediapipe_rotation: {x: -20.0, y: -15.0, z: -10.0}

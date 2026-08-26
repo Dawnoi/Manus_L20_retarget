@@ -276,10 +276,10 @@ class ManusL20ControllerNode(Node):
 
 
 def _default_config(filename: str) -> str:
-    path = get_package_config_path("controller", filename)
+    path = get_package_config_path("manus_l20_controller", filename)
     if path is None or not path.exists():
         raise RuntimeError(
-            f"Cannot find installed controller config {filename!r}; pass an explicit path."
+            f"Cannot find installed MANUS-L20 controller config {filename!r}; pass an explicit path."
         )
     return str(path)
 
@@ -306,7 +306,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
 
 
 def main(argv: Optional[list[str]] = None) -> None:
-    program_name = sys.argv[0] if sys.argv else "manus_l20_hybrid_controller"
+    program_name = sys.argv[0] if sys.argv else "manus_l20_controller"
     raw_argv = sys.argv if argv is None else [program_name, *argv]
     args = _parse_args(remove_ros_args(raw_argv)[1:])
     retarget_config = args.retarget_config or _default_config(

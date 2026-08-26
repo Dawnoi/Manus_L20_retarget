@@ -22,7 +22,7 @@ FINGER_SLOTS = {
     "Pinky": (17, 18, 19, 20),
 }
 
-# The legacy 21-point companion follows MediaPipe's anatomy.  The thumb is intentionally
+# The generic 21-point companion follows MediaPipe's anatomy.  The thumb is intentionally
 # different from the long fingers: its four slots are CMC/MCP/IP/TIP, while
 # long-finger slots are MCP/PIP/DIP/TIP.  MANUS names the four thumb nodes
 # MCP/PIP/DIP/TIP; they are assigned in order to the MediaPipe thumb slots.
@@ -82,7 +82,7 @@ def manus_raw_nodes_to_mediapipe(
     *,
     transform: str = "manus_to_l20",
 ) -> np.ndarray:
-    """Build the legacy 21-point companion for generic retargeting callers.
+    """Build the generic 21-point companion for compatibility callers.
 
     The thumb slots are ``CMC, MCP, IP, TIP`` and receive MANUS's
     ``MCP, PIP, DIP, TIP`` nodes in order. Long-finger slots use the ordinary

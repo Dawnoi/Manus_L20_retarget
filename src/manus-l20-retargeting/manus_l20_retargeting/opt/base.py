@@ -161,6 +161,105 @@ class LPFilter:
         self.is_init = False
 
 
+class FingerGroupLPFilter:
+    """Low-pass filter with separate coefficients for thumb and long fingers.
+
+    The filter operates on independent qpos indices rather than assuming a
+    fixed qpos declaration order.  ``alpha`` remains as a compatibility
+    override for callers such as the MuJoCo diagnostic path that need to
+    disable filtering for the complete hand.
+    """
+
+    def __init__(
+        self,
+        thumb_alpha: float,
+        long_finger_alpha: float,
+        thumb_indices: np.ndarray,
+        long_finger_indices: np.ndarray,
+        fallback_alpha: float,
+    ):
+        self.thumb_alpha = self._validate_alpha(thumb_alpha, "thumb_alpha")
+        self.long_finger_alpha = self._validate_alpha(
+            long_finger_alpha, "long_finger_alpha"
+        )
+        self._fallback_alpha = self._validate_alpha(fallback_alpha, "fallback_alpha")
+        self.thumb_indices = np.asarray(thumb_indices, dtype=np.int64)
+        self.long_finger_indices = np.asarray(long_finger_indices, dtype=np.int64)
+        if self.thumb_indices.ndim != 1 or self.long_finger_indices.ndim != 1:
+            raise ValueError("finger qpos indices must be one-dimensional")
+        overlap = np.intersect1d(self.thumb_indices, self.long_finger_indices)
+        if overlap.size:
+            raise ValueError(
+                "thumb and long-finger filter qpos indices overlap: "
+                f"{overlap.tolist()}"
+            )
+        if self.thumb_indices.size == 0 or self.long_finger_indices.size == 0:
+            raise ValueError(
+                "finger-group low-pass filtering requires non-empty thumb and "
+                "long-finger qpos groups"
+            )
+        self.y = None
+        self.is_init = False
+
+    @staticmethod
+    def _validate_alpha(value: float, name: str) -> float:
+        value = float(value)
+        if not np.isfinite(value) or not 0.0 < value <= 1.0:
+            raise ValueError(f"{name} must be in (0, 1], got {value}")
+        return value
+
+    @property
+    def alpha(self) -> float:
+        """Legacy common-alpha view, returning the thumb coefficient."""
+        return self.thumb_alpha
+
+    @alpha.setter
+    def alpha(self, value: float) -> None:
+        """Set one coefficient for every qpos group."""
+        value = self._validate_alpha(value, "alpha")
+        self.thumb_alpha = value
+        self.long_finger_alpha = value
+        self._fallback_alpha = value
+
+    def next(self, x: np.ndarray) -> np.ndarray:
+        """Apply the group-specific filters to a qpos vector."""
+        values = np.asarray(x, dtype=np.float64)
+        if values.ndim != 1:
+            raise ValueError(f"expected a one-dimensional qpos vector, got {values.shape}")
+        if np.any(self.thumb_indices < 0) or np.any(self.thumb_indices >= values.size):
+            raise IndexError("thumb filter qpos index is outside the qpos vector")
+        if np.any(
+            self.long_finger_indices < 0
+        ) or np.any(self.long_finger_indices >= values.size):
+            raise IndexError("long-finger filter qpos index is outside the qpos vector")
+
+        if not self.is_init:
+            self.y = values.copy()
+            self.is_init = True
+            return self.y.copy()
+
+        self.y[self.thumb_indices] += self.thumb_alpha * (
+            values[self.thumb_indices] - self.y[self.thumb_indices]
+        )
+        self.y[self.long_finger_indices] += self.long_finger_alpha * (
+            values[self.long_finger_indices] - self.y[self.long_finger_indices]
+        )
+        assigned = np.zeros(values.size, dtype=bool)
+        assigned[self.thumb_indices] = True
+        assigned[self.long_finger_indices] = True
+        other_indices = np.flatnonzero(~assigned)
+        if other_indices.size:
+            self.y[other_indices] += self._fallback_alpha * (
+                values[other_indices] - self.y[other_indices]
+            )
+        return self.y.copy()
+
+    def reset(self):
+        """Reset all filter state."""
+        self.y = None
+        self.is_init = False
+
+
 class BaseOptimizer(ABC):
     """Base class for hand retargeting optimizers.
 
@@ -210,7 +309,7 @@ class BaseOptimizer(ABC):
         self.norm_delta = retarget_config.get('norm_delta', 0.04)
 
         # The MANUS-L20 runtime must always use the configured L20 URDF. The
-        # bundled legacy hand descriptions are retained as reference assets only;
+        # bundled alternate hand descriptions are retained as reference assets only;
         # silently falling back to it would produce a valid-looking but wrong
         # kinematic model when an L20 environment variable is missing.
         urdf_override = opt_config.get('urdf_path')
@@ -255,7 +354,7 @@ class BaseOptimizer(ABC):
         # Store last solution for warm start
         self.last_qpos = None
 
-    # Default link-name scheme for legacy generic configurations. get_link_index
+    # Default link-name scheme for generic configurations. get_link_index
     # additionally tries the "{hand_side}_" prefix, so these unprefixed names
     # resolve to right_palm_link / right_finger1_link3 / ... on the bundled hands.
     _DEFAULT_LINK_NAMING = {
@@ -277,7 +376,7 @@ class BaseOptimizer(ABC):
         ``optimizer.link_naming`` maps the optimizer's logical roles (palm and the
         per-finger tip / PIP / DIP / link1) onto whatever the URDF actually calls
         them, keeping the retargeting code URDF-agnostic. Omitting the block
-        uses the legacy generic naming.
+        uses the generic fallback naming.
 
         ``fingers`` is ordered thumb..pinky. ``prefix`` is prepended to every
         name (e.g. ``r_``); per-finger templates use ``{finger}``.  A role may
@@ -553,7 +652,7 @@ class BaseOptimizer(ABC):
         Args:
             keypoints: (21, 3) MediaPipe keypoints in meters
             scaling: (5, 3) scaling factors for each finger and segment
-            origin: ``wrist`` preserves the legacy global-hand loss. ``mcp``
+            origin: ``wrist`` preserves the global-hand loss. ``mcp``
                 compares each finger in its local MCP frame. A five-entry
                 sequence selects the reference independently for
                 thumb/index/middle/ring/pinky.

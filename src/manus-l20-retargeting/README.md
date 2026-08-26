@@ -17,9 +17,10 @@ layout or change the active L20 mapping.
 
 The package deliberately does not install or select a Python environment for
 Pinocchio/NLopt. Source the environment that provides those dependencies
-before launching the controller (for example the existing `dex-retarget`
-environment). Once the workspace is built, `import manus_l20_retargeting` resolves
+before launching the MANUS-L20 controller. Once the workspace is built,
+`import manus_l20_retargeting` resolves
 from this workspace's installed package.
 
-The runtime requirements are listed in `requirements.txt`. `UPSTREAM.md` keeps
-the upstream source snapshot and local changes for this package.
+The runtime requirements are listed in `requirements.txt`. See
+`THIRD_PARTY_NOTICES.md` for the inherited optimizer components and license
+information.

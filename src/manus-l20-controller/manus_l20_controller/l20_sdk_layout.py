@@ -12,7 +12,7 @@ THUMB_YAW_SLOT = 10
 def sdk_command_from_control_command(command: np.ndarray) -> np.ndarray:
     """Adapt canonical L20 bytes to the SDK's swapped thumb roll/yaw groups.
 
-    The controller, calibrations, and vendor command documentation define
+    The MANUS-L20 controller, calibrations, and vendor command documentation define
     slot 5 as thumb roll and slot 10 as thumb yaw. The installed L20 SDK sends
     slots 10..14 with ROLL_POS and slots 5..9 with YAW_POS, so its input
     requires these two thumb values in the opposite slots.

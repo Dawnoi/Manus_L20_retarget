@@ -10,10 +10,10 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description() -> LaunchDescription:
-    controller_share = FindPackageShare("controller")
+    controller_share = FindPackageShare("manus_l20_controller")
     l20_description_share = FindPackageShare("l20_description")
     project_root = EnvironmentVariable(
-        "MANUS_L20_ROOT", default_value="/home/huangzizhe/work/wuji-l20-retarget"
+        "MANUS_L20_ROOT", default_value="/home/huangzizhe/work/manus-l20-teleop"
     )
     manus_calibration_root = EnvironmentVariable(
         "MANUS_CALIBRATION_DIR",
@@ -49,7 +49,7 @@ def generate_launch_description() -> LaunchDescription:
         landmarks_topic: str,
     ) -> Node:
         return Node(
-            package="controller",
+            package="manus_l20_controller",
             executable="manus_l20_mujoco_sim",
             name=f"manus_l20_hybrid_mujoco_{requested_side}",
             output="screen",

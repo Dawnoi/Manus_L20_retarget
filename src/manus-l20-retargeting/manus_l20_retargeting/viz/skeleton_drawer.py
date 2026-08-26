@@ -161,7 +161,7 @@ class SkeletonDrawer:
             data: MuJoCo data
             hand_side: 'left' or 'right'
             viz_config: Visualization config dict (skeleton section from tuning_viz.yaml)
-            link_naming: Optional optimizer.link_naming block. When set (e.g. a legacy hand's
+            link_naming: Optional optimizer.link_naming block. When set (e.g. an alternate hand's
                 r_wrist / r_index_finger_* scheme), the MediaPipe->body map and
                 the wrist-body lookup are built from it so the overlay matches the
                 optimizer's link resolution. Omitting it uses the generic fallback map.
@@ -209,7 +209,7 @@ class SkeletonDrawer:
     def _resolve_body_names(self, link_naming: dict):
         """Resolve (MediaPipe-index -> body-name map, wrist-body candidates).
 
-        With ``optimizer.link_naming`` (e.g. a legacy hand's anatomical scheme) both are
+        With ``optimizer.link_naming`` (e.g. an alternate hand's anatomical scheme) both are
         built from the templates: MP wrist->palm, and per finger
         MCP->link1, PIP->pip, DIP->dip, TIP->tip. Without it, fall back to the
         generic fallback map + base/palm candidate list.
@@ -327,8 +327,8 @@ class SkeletonDrawer:
             scene: MuJoCo scene (viewer.user_scn)
             native_manus_kp: (25, 3) complete MANUS skeleton in wrist-relative
                 coordinates: thumb has four and long fingers have five points
-            mediapipe_kp: optional legacy (21, 3) L20-frame input keypoints
-            scaled_kp: optional legacy (21, 3) scaled keypoints in wrist frame
+            mediapipe_kp: optional generic (21, 3) L20-frame input keypoints
+            scaled_kp: optional generic (21, 3) scaled keypoints in wrist frame
             scaled_thumb_kp: optional extended thumb chain in wrist frame
             pinch_alphas: (5,) alpha values per finger
             native_target_kp: optional fixed-length L20 native (25, 3) target
@@ -374,7 +374,7 @@ class SkeletonDrawer:
             self._draw_points(scene, world_kp, cfg["color"], cfg["point_size"])
 
         # Layer 3: Native-25 target (cyan), with the established 21-point
-        # target path retained for callers outside the Native-25 controller.
+        # Generic target path retained for callers outside the Native-25 controller.
         if native_target_kp is not None and self.layer_configs["scaled_target"]["enabled"]:
             cfg = self.layer_configs["scaled_target"]
             target = np.asarray(native_target_kp, dtype=np.float64)

@@ -4,7 +4,7 @@
   <name>manus_l20_retargeting</name>
   <version>2026.8.3</version>
   <description>Analytical MANUS-to-L20 retargeting and IK optimizer.</description>
-  <maintainer email="dev@wuji.com">Wuji Robotics</maintainer>
+  <maintainer email="13192968038@qq.com">hzz</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_python</buildtool_depend>

@@ -62,7 +62,7 @@ echo "L20_LEFT_URDF=$L20_LEFT_URDF"
 echo "L20_RIGHT_URDF=$L20_RIGHT_URDF"
 
 # ROS Humble's CMake packages must be configured with the system Python. The
-# runtime PYTHONPATH and conda PATH above are required by controller nodes, but
+# runtime PYTHONPATH and conda PATH above are required by MANUS-L20 nodes, but
 # they expose xr's Python to ament's build subprocess. Isolate both only for
 # colcon; normal ROS/Python commands keep the xr runtime environment.
 if [[ -x /usr/bin/colcon ]]; then

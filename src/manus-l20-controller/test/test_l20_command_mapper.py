@@ -2,8 +2,8 @@ from pathlib import Path
 
 import numpy as np
 
-from controller.l20_command_mapper import L20CommandMapper, L20CommandRateLimiter
-from controller.l20_sdk_layout import sdk_command_from_control_command
+from manus_l20_controller.l20_command_mapper import L20CommandMapper, L20CommandRateLimiter
+from manus_l20_controller.l20_sdk_layout import sdk_command_from_control_command
 
 
 def _config():

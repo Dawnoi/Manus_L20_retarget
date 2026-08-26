@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-import warnings
 from pathlib import Path
 from typing import Optional
 
@@ -34,13 +33,6 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         # limit target losses and soft penalties to selected fingers. Omitting
         # the option preserves the all-five-finger behavior.
         ik_fingers = retarget_config.get('ik_fingers')
-        if ik_fingers is None and 'wuji_ik_fingers' in retarget_config:
-            warnings.warn(
-                "retarget.wuji_ik_fingers is deprecated; use retarget.ik_fingers",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            ik_fingers = retarget_config['wuji_ik_fingers']
         self.optimize_fingers = _parse_optimize_fingers(
             ik_fingers
         )
@@ -233,7 +225,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         self.w_couple = retarget_config.get('w_couple', 0.0)
         self.couple_ratio = retarget_config.get('couple_ratio', 0.7)
 
-        # The optimizer.urdf_path override (e.g. a legacy hand model) is loaded up front
+        # The optimizer.urdf_path override (e.g. an alternate hand model) is loaded up front
         # by BaseOptimizer, so self.robot is already the final hand here.
 
         # Resolve PIP/DIP qpos indices from the (possibly overridden) URDF.
@@ -247,7 +239,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         link's parent joint, so the mapping follows the actual URDF instead of a
         fixed index layout. This keeps the hyperextension (``w_hyper``) and
         DIP<->PIP coupling (``w_couple``) soft constraints on the correct qpos
-        dimensions even when a custom URDF (``optimizer.urdf_path``, e.g. a legacy hand)
+        dimensions even when a custom URDF (``optimizer.urdf_path``, e.g. an alternate hand)
         declares joints in a different order or with a non-uniform DOF layout. A
         missing finger link or an unexpected duplicate resolved index raises
         immediately at load time instead of corrupting the optimization
@@ -293,6 +285,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
     def _resolve_active_qpos_indices(self):
         """Resolve every independent qpos that belongs to active fingers."""
         indices = []
+        self._finger_qpos_indices = {}
 
         def chain_qpos_indices(link_name):
             frame_id = self.robot.get_link_index(link_name)
@@ -320,7 +313,11 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
             return result
 
         for finger_index, active in enumerate(self._active_finger_mask):
+            finger_indices = []
             if not active:
+                self._finger_qpos_indices[
+                    ('thumb', 'index', 'middle', 'ring', 'pinky')[finger_index]
+                ] = np.array([], dtype=np.int64)
                 continue
             # Walk from each link to the palm so thumb CMC yaw/pitch and other
             # multi-axis root chains are included, without relying on URDF
@@ -331,7 +328,11 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 self.link4_names[finger_index],
                 self.task_link_names[finger_index],
             ):
-                indices.extend(chain_qpos_indices(link_name))
+                finger_indices.extend(chain_qpos_indices(link_name))
+            finger_name = ('thumb', 'index', 'middle', 'ring', 'pinky')[finger_index]
+            finger_indices = np.array(sorted(set(finger_indices)), dtype=np.int64)
+            self._finger_qpos_indices[finger_name] = finger_indices
+            indices.extend(finger_indices.tolist())
         self._active_qpos_indices = np.array(sorted(set(indices)), dtype=np.int64)
         self._active_qpos_mask = np.zeros(self.num_joints, dtype=bool)
         self._active_qpos_mask[self._active_qpos_indices] = True

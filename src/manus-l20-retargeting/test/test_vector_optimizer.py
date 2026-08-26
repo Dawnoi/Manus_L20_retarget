@@ -7,7 +7,7 @@ from manus_l20_retargeting.opt import BaseOptimizer, VectorOptimizer
 
 def test_vector_optimizer_is_registered_for_explicit_experiments():
     repo_root = Path(__file__).resolve().parents[3]
-    config_path = repo_root / "src/controller/config/retarget_manus_l20_left.yaml"
+    config_path = repo_root / "src/manus-l20-controller/config/retarget_manus_l20_left.yaml"
     config = yaml.safe_load(config_path.read_text())
 
     config["optimizer"]["type"] = "VectorOptimizer"

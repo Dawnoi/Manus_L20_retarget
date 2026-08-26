@@ -1,4 +1,4 @@
-# wuji-l20-retarget 项目交接说明
+# manus-l20-teleop 项目交接说明
 
 这是一份面向其他 AI 的当前项目交接文档。分析或修改项目时，应以当前源码、当前左右手 YAML 和两个 active launch 文件为准；旧 README、旧 layout 描述以及 `temp/`、`third_party/` 下的参考副本不能覆盖本文的当前运行约定。
 
@@ -11,7 +11,7 @@ MANUS SDK
   -> manus_ros2 / manus_ros2_msgs
   -> MANUS semantic raw_nodes
   -> canonical l20_native_25 skeleton
-  -> MANUS/Wuji 坐标变换
+  -> MANUS-L20 坐标变换
   -> L20 固定长度 target 重建
   -> AdaptiveOptimizerAnalytical
   -> L20 independent qpos
@@ -23,14 +23,14 @@ MANUS SDK
 当前工作区：
 
 ```text
-/home/huangzizhe/work/wuji-l20-retarget
+/home/huangzizhe/work/manus-l20-teleop
 ```
 
 写本文时的 Git 状态：
 
 ```text
 branch: refactor/l20-only-cleanup
-HEAD:   f69474f Fix per-finger downstream target offsets
+HEAD:   当前工作区的重命名与品牌清理变更（尚未提交）
 ```
 
 当前工作区另有用户对右手 YAML 的未提交调参和一个未跟踪的 `log.txt`。接手时必须先执行
@@ -49,7 +49,7 @@ l20_native_25
 ### 2.1 左手 MuJoCo 仿真
 
 ```bash
-cd /home/huangzizhe/work/wuji-l20-retarget
+cd /home/huangzizhe/work/manus-l20-teleop
 source tools/setup_xr_env.sh
 colcon build --symlink-install
 source install/setup.bash
@@ -86,8 +86,8 @@ command_limiter_enabled:=false
 右手命令只需要把上面两条命令中的 `side:=left` 改为 `side:=right`。右手使用：
 
 ```text
-src/controller/config/retarget_manus_l20_right.yaml
-src/controller/config/l20_command_right.yaml
+src/manus-l20-controller/config/retarget_manus_l20_right.yaml
+src/manus-l20-controller/config/l20_command_right.yaml
 src/l20_description/urdf/linkerhand_L20v10.1_right.urdf
 MANUS_RIGHT_CALIBRATION
 ```
@@ -103,7 +103,7 @@ src/input_devices/manus_input/manus_ros2
 src/input_devices/manus_input/manus_ros2_msgs
 MANUS SDK 动态库和 USB/设备权限
 对应左右手 .mcal 标定文件
-src/controller
+src/manus-l20-controller
 src/manus-l20-retargeting
 src/l20_description 的所选 side URDF
 src/manus_l20_bringup
@@ -140,7 +140,7 @@ l20_sdk_command_adapter
 真机 launch 启动三个 side 条件节点：
 
 ```text
-manus_l20_hybrid_controller -> /l20/{side}/command
+manus_l20_controller -> /l20/{side}/command
 l20_sdk_command_adapter     -> /l20/{side}/sdk_command
 l20_driver/driver_node      -> L20 CAN
 ```
@@ -162,7 +162,7 @@ source tools/setup_xr_env.sh
 
 ```text
 src/
-├── controller/controller/
+├── manus-l20-controller/manus_l20_controller/
 │   ├── manus_landmarks.py       MANUS raw_nodes -> 25 点语义骨架
 │   ├── l20_geometry.py          L20 固定骨段长度 target 重建
 │   ├── manus_l20_controller_node.py   真机/命令控制器
@@ -170,12 +170,12 @@ src/
 │   ├── l20_command_mapper.py    qpos -> canonical 20-byte command
 │   ├── l20_sdk_layout.py        canonical -> 安装 SDK layout
 │   └── l20_sdk_command_adapter.py ROS command adapter
-├── controller/config/           左右手 retarget/command YAML
-├── controller/test/             controller 单元测试
+├── manus-l20-controller/config/           左右手 retarget/command YAML
+├── manus-l20-controller/test/             controller 单元测试
 ├── manus-l20-retargeting/manus_l20_retargeting/
 │   ├── retarget.py              Retargeter 和 thumb/long partition
 │   ├── robot.py                 URDF、FK、Jacobian、mimic qpos
-│   ├── mediapipe.py             MANUS/Wuji frame transform
+│   ├── mediapipe.py             MANUS-L20 frame transform
 │   └── opt/
 │       ├── base.py              BaseOptimizer、NLopt、LPFilter
 │       ├── adaptive_analytical.py 当前 analytical IK
@@ -252,13 +252,13 @@ L20 `distal` 是 URDF mimic 后的机械观测点，不是新的独立 qpos，�
 raw_nodes
   -> manus_raw_nodes_to_l20_25()
   -> 以 wrist 为原点
-  -> manus_legacy_wuji 坐标矩阵
+  -> manus_to_l20 坐标矩阵
   -> Retargeter.transform_native_keypoints()
   -> L20RetargetGeometry.native_25_target_keypoints()
   -> optimizer.solve_native25()
 ```
 
-默认 `manus_transform` 是 `manus_legacy_wuji`，矩阵为 `diag(1, -1, 1)`。随后 `Retargeter` 根据 `frame_keypoints=[wrist,index MCP,middle MCP]` 构造 Wuji palm frame，再应用 YAML 中的 `mediapipe_rotation`、`palm_rotation_ccw_deg`、scale、掌宽/掌间距和每指旋转参数。
+默认 `manus_transform` 是 `manus_to_l20`，矩阵为 `diag(1, -1, 1)`。随后 `Retargeter` 根据 `frame_keypoints=[wrist,index MCP,middle MCP]` 构造 MANUS-L20 palm frame，再应用 YAML 中的 `mediapipe_rotation`、`palm_rotation_ccw_deg`、scale、掌宽/掌间距和每指旋转参数。
 
 `L20RetargetGeometry` 从当前 side 的 L20 URDF 做 neutral FK，提取 L20 实际段长和中性方向，然后用 MANUS 每段方向重建 target：
 
@@ -279,7 +279,7 @@ raw_nodes
 thumb_target_offset_m: [0.02, 0.0, -0.01]
 ```
 
-单位是米，坐标在变换后的 Wuji frame 中。它加到拇指的 MCP/IP/TIP target 上，CMC 根点保持锚定到 L20 neutral base：
+单位是米，坐标在变换后的 MANUS-L20 frame 中。它加到拇指的 MCP/IP/TIP target 上，CMC 根点保持锚定到 L20 neutral base：
 
 ```text
 target[2:5] += thumb_target_offset_m
@@ -327,7 +327,7 @@ optimizer:
 
 retarget:
   keypoint_layout: l20_native_25
-  wuji_ik_fingers: [thumb, index, middle, ring, pinky]
+  ik_fingers: [thumb, index, middle, ring, pinky]
   split_thumb_optimizer: true
 ```
 
@@ -343,14 +343,14 @@ qpos = retargeter.optimizer.solve_native25(target, last_qpos=last_qpos)
 当前输入确实只有一套 25 点骨架，但因为 `split_thumb_optimizer: true`，`Retargeter` 创建：
 
 ```text
-thumb_optimizer = AdaptiveOptimizerAnalytical(wuji_ik_fingers=[thumb])
-long_optimizer  = AdaptiveOptimizerAnalytical(wuji_ik_fingers=[index,middle,ring,pinky])
+thumb_optimizer = AdaptiveOptimizerAnalytical(ik_fingers=[thumb])
+long_optimizer  = AdaptiveOptimizerAnalytical(ik_fingers=[index,middle,ring,pinky])
 ```
 
 每帧实际流程是：
 
 ```text
-1. 25 点 target 转成一个兼容旧 Wuji 的 21 点 thumb view
+1. 25 点 target 转成一个兼容通用 21 点接口的 thumb view
 2. thumb_optimizer.solve(thumb view)
 3. long_optimizer.solve_native25(原始 25 点 target)
 4. 依据不重叠 qpos indices 合并两次结果
@@ -396,8 +396,8 @@ thumb_target_offset     [0.02, 0.0, -0.01]           [0.02, 0.0, -0.01]
 四指 offset 可能正在单独调参，不能根据本文或另一只手的值覆盖当前 YAML。启动前直接检查：
 
 ```text
-src/controller/config/retarget_manus_l20_left.yaml
-src/controller/config/retarget_manus_l20_right.yaml
+src/manus-l20-controller/config/retarget_manus_l20_left.yaml
+src/manus-l20-controller/config/retarget_manus_l20_right.yaml
 ```
 
 ## 10. 当前 native-25 损失函数
@@ -510,10 +510,10 @@ thumb_mcp        0 .. 1.2217 rad
 `thumb_sim_mode:=angles` 是当前唯一支持的仿真模式。MuJoCo 每帧：
 
 ```text
-求解 Wuji qpos
+求解 L20 qpos
 -> canonical command bytes
 -> 四指按 command bytes 反解 qpos
--> 拇指保留连续 Wuji qpos
+-> 拇指保留连续 L20 qpos
 -> 写入 MuJoCo
 ```
 
@@ -526,7 +526,7 @@ MuJoCo 不使用真机 command limiter，也不通过 CAN。
 真机控制器每帧：
 
 ```text
-MANUS -> target -> Wuji qpos -> LPFilter -> canonical 20-byte command
+MANUS -> target -> L20 qpos -> LPFilter -> canonical 20-byte command
 -> command bounds/slew limiter（默认开启）
 -> ROS command topic
 -> thumb roll/yaw SDK adapter
@@ -588,7 +588,7 @@ MANUS watchdog 默认 0.30 秒。输入超时或软件 estop 后，控制器向 
 
 ## 13. geometry_msgs 为什么必须保留
 
-`geometry_msgs` 不是 Wuji 优化器依赖，而是 MANUS ROS 消息和 publisher 的依赖：
+`geometry_msgs` 不是 analytical optimizer依赖，而是 MANUS ROS 消息和 publisher 的依赖：
 
 ```text
 manus_ros2_msgs/ManusRawNode.msg
@@ -610,7 +610,7 @@ src/input_devices/manus_input/manus_ros2/package.xml
 src/input_devices/manus_input/manus_ros2/CMakeLists.txt
 ```
 
-`controller` Python 代码没有直接构造 `geometry_msgs`，不要因为优化器不 import 它就从 MANUS 消息包删除；删除会导致消息生成或 C++ publisher 编译失败。
+`manus_l20_controller` Python 代码没有直接构造 `geometry_msgs`，不要因为优化器不 import 它就从 MANUS 消息包删除；删除会导致消息生成或 C++ publisher 编译失败。
 
 ## 14. 当前保留但 active launch 不调用的能力
 
@@ -628,7 +628,7 @@ src/manus-l20-retargeting/manus_l20_retargeting/opt/vector.py
 
 ### 14.2 通用 21 点 helper
 
-`manus_raw_nodes_to_mediapipe()`、`Retargeter.retarget()` 和部分 FullHand/TipDir helper 仍支持 Wuji 历史 21 点接口。active L20 controller 使用的是：
+`manus_raw_nodes_to_mediapipe()`、`Retargeter.retarget()` 和部分 FullHand/TipDir helper 仍支持 通用历史 21 点接口。active L20 controller 使用的是：
 
 ```text
 manus_raw_nodes_to_l20_25()
@@ -641,20 +641,20 @@ solve_native25()
 
 ### 14.3 `pinch_thumb_enabled`
 
-Wuji 的 adaptive pinch 分支仍保留。当前 L20 YAML 设置为 `false`，防止拇指走 pinch 分支；而 active 的长手指 native-25 `solve_native25()` 使用固定的 native-25 方向/位置 objective，不调用通用 21 点的 pinch alpha 混合。不要把“参数存在”理解为当前拇指或长手指一定使用 pinch objective。
+原 analytical optimizer 的 adaptive pinch 分支仍保留。当前 L20 YAML 设置为 `false`，防止拇指走 pinch 分支；而 active 的长手指 native-25 `solve_native25()` 使用固定的 native-25 方向/位置 objective，不调用通用 21 点的 pinch alpha 混合。不要把“参数存在”理解为当前拇指或长手指一定使用 pinch objective。
 
 ### 14.4 `native_25_position_weights`
 
 当前全 0，数值上关闭，但解析、校验、loss 分支和测试保留。后续若启用，必须同时考虑方向项、位置项归一化和 L20 mimic 结构。
 
-### 14.5 参考 Wuji 源码
+### 14.5 第三方优化器来源
 
 ```text
-temp/manus-l20-retargeting-main
-third_party/manus-l20-retargeting-main
+temp/external-retargeting-snapshot
+third_party/external-retargeting-snapshot
 ```
 
-这两个目录是参考/备份，不是 active Python import 来源。当前真正加载的 Wuji 包是：
+这两个目录是参考/备份，不是 active Python import 来源。当前真正加载的 analytical package 是：
 
 ```text
 src/manus-l20-retargeting/manus_l20_retargeting
@@ -671,7 +671,7 @@ python -c "import manus_l20_retargeting; print(manus_l20_retargeting.__file__)"
 
 ## 15. 不要误删或误判为残留的内容
 
-当前两条 launch 不需要的旧 teleoperation 方向可以视为非 active 参考路径，例如旧 Wuji Hand、PICO、SteamVR、Tianji、camera 或 Docker 流程。但删除前仍需用 `rg` 检查 ROS package、setup entry point 和测试是否引用它。
+当前两条 launch 不需要的旧 teleoperation 方向可以视为非 active 参考路径，例如旧 alternate hand path、PICO、SteamVR、Tianji、camera 或 Docker 流程。但删除前仍需用 `rg` 检查 ROS package、setup entry point 和测试是否引用它。
 
 以下内容虽然不是每个节点都直接 import，但属于当前 runtime contract：
 
@@ -713,7 +713,7 @@ source install/setup.bash
 source tools/setup_xr_env.sh
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
 "$XR_CONDA_PREFIX/bin/python" -m pytest -q \
-  src/controller/test src/manus-l20-retargeting/test
+  src/manus-l20-controller/test src/manus-l20-retargeting/test
 ```
 
 当前已知验证结果：
@@ -730,7 +730,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
 python -c "import manus_l20_retargeting; print(manus_l20_retargeting.__file__)"
 ```
 
-应指向当前 workspace 的 `build/` 或 `install/`，不应指向 `temp/manus-l20-retargeting-main`。
+应指向当前 workspace 的 `build/` 或 `install/`，不应指向 `temp/external-retargeting-snapshot`。
 
 ## 17. 资源、Git 和跨机器运行
 
@@ -758,7 +758,7 @@ ip -details link show can0
 
 ## 18. 给其他 AI 的修改规则
 
-1. 先读本文件、`MANUS_L20_WORKFLOW.md`、`docs/manus-l20-wuji.md`，再读 active launch 和当前左右手 YAML。
+1. 先读本文件、`MANUS_L20_WORKFLOW.md`、`docs/manus-l20.md`，再读 active launch 和当前左右手 YAML。
 
 2. 修改前执行：
 
@@ -772,7 +772,7 @@ python -c "import manus_l20_retargeting; print(manus_l20_retargeting.__file__)"
 
 4. 不要用旋转参数替代 Cartesian target offset。旋转改变方向，target offset 才是位置偏置；但位置偏置是否能传到某个实际 L20 qpos，还取决于对应 loss 是否启用。
 
-5. 不要删除 `geometry_msgs`、`manus_ros2_msgs`、L20 URDF mimic 或真机 adapter；它们属于输入消息、机械模型或 SDK 边界，不是 Wuji 优化器残留。
+5. 不要删除 `geometry_msgs`、`manus_ros2_msgs`、L20 URDF mimic 或真机 adapter；它们属于输入消息、机械模型或 SDK 边界，不是 analytical optimizer残留。
 
 6. 不要只改 YAML 而不检查对应的解析和 loss 分支。尤其是 `native_25_position_weights`、`long_finger_target_offset_m`、`split_thumb_optimizer` 和 `command_limiter_enabled`。
 
@@ -794,7 +794,7 @@ controller tests
 ```bash
 git diff --check
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "$XR_CONDA_PREFIX/bin/python" -m pytest -q \
-  src/controller/test src/manus-l20-retargeting/test
+  src/manus-l20-controller/test src/manus-l20-retargeting/test
 colcon build --symlink-install
 ```
 
@@ -806,7 +806,7 @@ colcon build --symlink-install
 这是一个 ROS2 MANUS-to-LinkerHand-L20 项目。
 
 workspace:
-/home/huangzizhe/work/wuji-l20-retarget
+/home/huangzizhe/work/manus-l20-teleop
 
 active layout:
 l20_native_25
@@ -843,6 +843,6 @@ target offset:
 拇指 target 不可达:
 不可达 target 不会自动报“无解”；优化器会在 URDF 限位内找近似解。
 
-不要从 temp/manus-l20-retargeting-main 或 third_party/manus-l20-retargeting-main 加载 active Wuji 代码。
+不要从 temp/external-retargeting-snapshot 或 third_party/external-retargeting-snapshot 加载 active analytical code。
 先检查 git status、当前 YAML 和 manus_l20_retargeting.__file__。
 ```

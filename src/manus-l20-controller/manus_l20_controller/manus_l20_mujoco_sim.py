@@ -464,9 +464,9 @@ class ManusL20MujocoSim(Node):
 
 
 def _default_config(filename: str) -> str:
-    path = get_package_config_path("controller", filename)
+    path = get_package_config_path("manus_l20_controller", filename)
     if path is None or not path.exists():
-        raise RuntimeError(f"Cannot find installed controller config {filename!r}")
+        raise RuntimeError(f"Cannot find installed MANUS-L20 controller config {filename!r}")
     return str(path)
 
 

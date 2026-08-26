@@ -28,8 +28,8 @@ setup(
     ],
     python_requires=">=3.10",
     zip_safe=True,
-    maintainer="Wuji Robotics",
-    maintainer_email="dev@wuji.com",
+    maintainer="hzz",
+    maintainer_email="13192968038@qq.com",
     description="Analytical MANUS-to-L20 retargeting and IK optimizer",
     license="MIT",
 )

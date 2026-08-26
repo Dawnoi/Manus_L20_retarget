@@ -3,7 +3,7 @@ import os
 
 from setuptools import setup, find_packages
 
-package_name = 'controller'
+package_name = 'manus_l20_controller'
 config_files = glob('config/**/*.yaml', recursive=True)
 
 setup(
@@ -26,16 +26,16 @@ setup(
         'numpy>=1.24.0',
     ],
     zip_safe=True,
-    maintainer='Wuji Robotics',
-    maintainer_email='dev@wuji.com',
+    maintainer='hzz',
+    maintainer_email='13192968038@qq.com',
     description='MANUS glove to LinkerHand L20 controller nodes',
     license='MIT',
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'manus_l20_hybrid_controller = controller.manus_l20_controller_node:main',
-            'manus_l20_mujoco_sim = controller.manus_l20_mujoco_sim:main',
-            'l20_sdk_command_adapter = controller.l20_sdk_command_adapter:main',
+            'manus_l20_controller = manus_l20_controller.manus_l20_controller_node:main',
+            'manus_l20_mujoco_sim = manus_l20_controller.manus_l20_mujoco_sim:main',
+            'l20_sdk_command_adapter = manus_l20_controller.l20_sdk_command_adapter:main',
         ],
     },
 )

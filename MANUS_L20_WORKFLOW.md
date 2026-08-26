@@ -14,7 +14,7 @@ MANUS SDK -> manus_ros2 -> ManusGlove/raw_nodes
 ## Build
 
 ```bash
-cd /home/huangzizhe/work/wuji-l20-retarget
+cd /home/huangzizhe/work/manus-l20-teleop
 source tools/setup_xr_env.sh
 colcon build --symlink-install
 source install/setup.bash
@@ -36,7 +36,7 @@ from `MANUS_CALIBRATION_DIR`, or from `MANUS_LEFT_CALIBRATION` and
 The shared software path requires:
 
 ```text
-src/controller
+src/manus-l20-controller
 src/manus-l20-retargeting
 src/input_devices/manus_input/manus_ros2
 src/input_devices/manus_input/manus_ros2_msgs

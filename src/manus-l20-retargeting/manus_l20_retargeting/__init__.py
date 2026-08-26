@@ -14,12 +14,13 @@ Example:
 """
 
 from .retarget import Retargeter
-from .opt import BaseOptimizer, LPFilter
+from .opt import BaseOptimizer, FingerGroupLPFilter, LPFilter
 from .mediapipe import apply_mediapipe_transformations
 
 __all__ = [
     "Retargeter",
     "BaseOptimizer",
+    "FingerGroupLPFilter",
     "LPFilter",
     "apply_mediapipe_transformations",
 ]

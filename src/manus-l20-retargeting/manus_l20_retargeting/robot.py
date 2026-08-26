@@ -17,7 +17,7 @@ class RobotWrapper:
     ):
         """Create a Pinocchio model from ``urdf_path``.
 
-        ``use_mimic_joints`` is deliberately opt-in.  The legacy hand model
+        ``use_mimic_joints`` is deliberately opt-in.  An alternate hand model
         URDFs have independent joints, while hands such as LinkerHand L20
         declare mechanically coupled distal joints with URDF ``<mimic>``
         tags.  Parsing those tags is required so the optimizer and FK operate
@@ -132,7 +132,7 @@ class RobotWrapper:
         """Return the qpos index of the joint that actuates ``link_name``.
 
         A link's parent joint is the joint directly above it in the kinematic
-        chain (the joint whose URDF ``<child>`` is this link). For legacy
+        chain (the joint whose URDF ``<child>`` is this link). For alternate
         finger chain ``link1->link2->link3->link4``, ``finger{i}_link3``'s parent
         joint is the PIP joint and ``finger{i}_link4``'s is the DIP joint.
 

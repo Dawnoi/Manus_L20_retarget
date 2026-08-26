@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from controller.manus_landmarks import (
+from manus_l20_controller.manus_landmarks import (
     L20_25_JOINTS,
     MEDIAPIPE_21_JOINTS,
     manus_raw_nodes_to_mediapipe,

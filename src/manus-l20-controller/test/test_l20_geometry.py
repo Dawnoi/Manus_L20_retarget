@@ -1,6 +1,6 @@
 import numpy as np
 
-from controller.l20_geometry import (
+from manus_l20_controller.l20_geometry import (
     L20RetargetGeometry,
     _register_native_long_fingers_to_l20_palm,
     _native_l20_long_segment_geometry,

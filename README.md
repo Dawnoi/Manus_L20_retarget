@@ -13,7 +13,7 @@ calibration, retargeting YAML, command YAML, URDF and ROS topics.
 ## Quick Start
 
 ```bash
-cd /home/huangzizhe/work/wuji-l20-retarget
+cd /home/huangzizhe/work/manus-l20-teleop
 source tools/setup_xr_env.sh
 colcon build --symlink-install
 source install/setup.bash
@@ -48,7 +48,7 @@ verify the dry-run output with the hand fixed and the e-stop available.
 The two launch commands share:
 
 - `manus_ros2` and `manus_ros2_msgs` for MANUS data;
-- `src/controller/controller/manus_landmarks.py` for semantic skeleton parsing;
+- `src/manus-l20-controller/manus_l20_controller/manus_landmarks.py` for semantic skeleton parsing;
 - the `src/manus-l20-retargeting` package for analytical IK;
 - both side-specific L20 retargeting and command YAML files;
 - `l20_description` for the L20 URDF and meshes;
@@ -92,7 +92,7 @@ independent command joints. Invalid or incomplete MANUS frames are dropped.
 
 ```text
 src/input_devices/manus_input/manus_ros2/   MANUS SDK publisher
-src/controller/                             parser, IK boundary, L20 commands
+src/manus-l20-controller/                   parser, IK boundary, L20 commands
 src/manus-l20-retargeting/                   MANUS-L20 analytical optimizer
 src/l20_description/                        L20 URDF and meshes
 src/l20_driver/                             CAN/SDK driver (local package)
