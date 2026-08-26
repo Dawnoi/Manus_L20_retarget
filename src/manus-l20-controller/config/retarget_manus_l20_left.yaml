@@ -110,13 +110,6 @@ retarget:
     middle: [0.0, 0.0, 0.02]
     ring:   [0.0, 0.0, 0.02]
     pinky:  [0.0, 0.0, 0.0]
-  # Per-long-finger 3D rotation around each MCP root, degrees. Use y to tune
-  # each cyan finger's up/down pitch independently after the global rotation.
-  long_finger_rotation_deg:
-    index:  {x: 0.0, y: 0.0, z: 0.0}
-    middle: {x: 0.0, y: 0.0, z: 0.0}
-    ring:   {x: 0.0, y: 0.0, z: 0.0}
-    pinky:  {x: 0.0, y: 0.0, z: 0.0}
   # Global MANUS-to-L20 palm-frame alignment. In the left L20 frame, X is
   # normal to the palm: +X rotates the cyan skeleton counterclockwise in the
   # palm view, correcting the observed clockwise offset against L20 FK.

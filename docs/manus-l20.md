@@ -1,8 +1,8 @@
 # MANUS 到 L20 的重定向
 
 当前工作区只保留两条运行链路：MANUS 到 L20 的 MuJoCo 仿真，以及 MANUS 到
-真实 L20 的 CAN 控制。左右手通过 `side:=left/right` 选择，布局固定为
-`l20_native_25`。
+真实 L20 的 CAN 控制。通过 `side:=left`、`side:=right` 选择单手，或用
+`side:=both` 同时启动双手，布局固定为 `l20_native_25`。
 
 ```text
 MANUS raw_nodes
@@ -45,6 +45,29 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
 
 右手同理改为 `side:=right`。硬件测试应先使用
 `enable_l20_hardware:=false` 做 dry-run。
+
+双手仿真和真机都使用同一个 launch 文件同时启动左右手节点。双手仿真：
+
+```bash
+ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=both \
+  manus_layout:=l20_native_25 \
+  thumb_sim_mode:=angles
+```
+
+双手真机：
+
+```bash
+ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=both \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  l20_can:=can0 \
+  debug_thumb_command:=false
+```
+
+双手真机默认共用 `l20_can`（通常为 `can0`）。如果左右手使用不同 CAN
+接口，可额外设置 `l20_left_can:=can0 l20_right_can:=can1`。
 
 ## 依赖筛选
 

@@ -7,8 +7,9 @@ MANUS glove -> MANUS ROS 2 publisher -> native-25 MANUS-L20 retargeting
             -> L20 20-byte command -> MuJoCo or L20 CAN hardware
 ```
 
-Both hands use the same code. Pass `side:=left` or `side:=right` to select the
-calibration, retargeting YAML, command YAML, URDF and ROS topics.
+Both hands use the same code. Pass `side:=left` or `side:=right` to select one
+hand, or `side:=both` to start both hand paths together. Each side keeps its
+own calibration, retargeting YAML, command YAML, URDF and ROS topics.
 
 ## Quick Start
 
@@ -42,6 +43,29 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
 For the right hand, change `side:=left` to `side:=right`. Before enabling a
 physical hand, run the hardware command with `enable_l20_hardware:=false` and
 verify the dry-run output with the hand fixed and the e-stop available.
+
+Both-hand MuJoCo:
+
+```bash
+ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=both \
+  manus_layout:=l20_native_25 \
+  thumb_sim_mode:=angles
+```
+
+Both-hand hardware:
+
+```bash
+ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=both \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  l20_can:=can0 \
+  debug_thumb_command:=false
+```
+
+By default both hardware drivers use `l20_can` (usually `can0`). For separate
+interfaces, add `l20_left_can:=can0 l20_right_can:=can1`.
 
 ## What Is Used
 

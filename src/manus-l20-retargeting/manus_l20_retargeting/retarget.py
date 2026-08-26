@@ -269,9 +269,6 @@ class Retargeter:
         self.finger_rotation_deg = self._parse_finger_rotation(
             retarget_config.get('finger_rotation_deg', {})
         )
-        self.long_finger_rotation_deg = self._parse_long_finger_rotation(
-            retarget_config.get('long_finger_rotation_deg', {})
-        )
         self.palm_gap_scale = self._parse_palm_gap_scale(
             retarget_config.get('palm_gap_scale', {})
         )
@@ -445,8 +442,6 @@ class Retargeter:
             mediapipe_kp = self._apply_thumb_wrist_cmc_length_scale(mediapipe_kp)
         if np.any(np.abs(self.thumb_cmc_mcp_zero_offset_deg) > 1e-12):
             mediapipe_kp = self._apply_thumb_cmc_mcp_zero_offset(mediapipe_kp)
-        if np.any(np.abs(self.long_finger_rotation_deg) > 1e-12):
-            mediapipe_kp = self._apply_long_finger_rotations(mediapipe_kp)
         if np.any(np.abs(self.finger_rotation_deg) > 1e-12):
             mediapipe_kp = self._apply_finger_rotations(mediapipe_kp)
         return mediapipe_kp
@@ -484,8 +479,6 @@ class Retargeter:
             native = self._apply_thumb_wrist_cmc_length_scale(native)
         if np.any(np.abs(self.thumb_cmc_mcp_zero_offset_deg) > 1e-12):
             native = self._apply_thumb_cmc_mcp_zero_offset(native)
-        if np.any(np.abs(self.long_finger_rotation_deg) > 1e-12):
-            native = self._apply_native_long_finger_rotations(native)
         if np.any(np.abs(self.finger_rotation_deg) > 1e-12):
             native = self._apply_native_finger_rotations(native)
         return native
@@ -531,18 +524,6 @@ class Retargeter:
         for index, old, new in zip(np.asarray(starts)[order], sorted_coords, new_coords):
             scaled[index:index + 5] += (new - old) * spread_axis
         return scaled
-
-    def _apply_native_long_finger_rotations(self, keypoints: np.ndarray) -> np.ndarray:
-        from scipy.spatial.transform import Rotation
-
-        rotated = keypoints.copy()
-        for start, angles_deg in zip((5, 10, 15, 20), self.long_finger_rotation_deg):
-            if np.all(np.abs(angles_deg) <= 1e-12):
-                continue
-            rot = Rotation.from_euler('xyz', angles_deg, degrees=True).as_matrix()
-            root = keypoints[start].copy()
-            rotated[start + 1:start + 5] = (keypoints[start + 1:start + 5] - root) @ rot.T + root
-        return rotated
 
     def _apply_native_finger_rotations(self, keypoints: np.ndarray) -> np.ndarray:
         from scipy.spatial.transform import Rotation
@@ -666,49 +647,6 @@ class Retargeter:
             if abs(angle_deg) <= 1e-12:
                 continue
             rot = Rotation.from_euler('x', float(angle_deg), degrees=True).as_matrix()
-            root = keypoints[start].copy()
-            rotated[start + 1:start + 4] = (
-                keypoints[start + 1:start + 4] - root
-            ) @ rot.T + root
-        return rotated
-
-    @staticmethod
-    def _parse_long_finger_rotation(value: object) -> np.ndarray:
-        """Parse per-long-finger XYZ rotations in index..pinky order."""
-        names = ('index', 'middle', 'ring', 'pinky')
-        axes = ('x', 'y', 'z')
-        if value is None or value == {}:
-            return np.zeros((4, 3), dtype=np.float64)
-        if isinstance(value, dict):
-            rows = []
-            for name in names:
-                item = value.get(name, {})
-                if item is None or item == {}:
-                    rows.append([0.0, 0.0, 0.0])
-                elif isinstance(item, dict):
-                    rows.append([item.get(axis, 0.0) for axis in axes])
-                else:
-                    rows.append(item)
-            angles = np.asarray(rows, dtype=np.float64)
-        else:
-            angles = np.asarray(value, dtype=np.float64)
-        if angles.shape != (4, 3) or not np.isfinite(angles).all():
-            raise ValueError(
-                "retarget.long_finger_rotation_deg must contain four XYZ rotations: "
-                "index, middle, ring, pinky"
-            )
-        return angles
-
-    def _apply_long_finger_rotations(self, keypoints: np.ndarray) -> np.ndarray:
-        """Rotate each long-finger chain around its MCP root in XYZ."""
-        from scipy.spatial.transform import Rotation
-
-        starts = (5, 9, 13, 17)
-        rotated = keypoints.copy()
-        for start, angles_deg in zip(starts, self.long_finger_rotation_deg):
-            if np.all(np.abs(angles_deg) <= 1e-12):
-                continue
-            rot = Rotation.from_euler('xyz', angles_deg, degrees=True).as_matrix()
             root = keypoints[start].copy()
             rotated[start + 1:start + 4] = (
                 keypoints[start + 1:start + 4] - root

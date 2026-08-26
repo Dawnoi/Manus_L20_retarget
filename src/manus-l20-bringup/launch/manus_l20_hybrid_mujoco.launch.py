@@ -38,7 +38,9 @@ def generate_launch_description() -> LaunchDescription:
 
     side = LaunchConfiguration("side")
     side_condition = lambda requested: IfCondition(
-        PythonExpression(["'", side, "' == '", requested, "'"])
+        PythonExpression([
+            "'", side, "' == '", requested, "' or '", side, "' == 'both'"
+        ])
     )
 
     def simulation_node(
@@ -85,7 +87,12 @@ def generate_launch_description() -> LaunchDescription:
         )
 
     return LaunchDescription([
-        DeclareLaunchArgument("side", default_value="left", choices=("left", "right")),
+        DeclareLaunchArgument(
+            "side",
+            default_value="left",
+            choices=("left", "right", "both"),
+            description="Start the left hand, right hand, or both hand simulations.",
+        ),
         DeclareLaunchArgument("frame", default_value="body"),
         DeclareLaunchArgument(
             "manus_layout",

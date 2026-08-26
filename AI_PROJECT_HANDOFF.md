@@ -42,7 +42,9 @@ HEAD:   当前工作区的重命名与品牌清理变更（尚未提交）
 l20_native_25
 ```
 
-左右手共用同一套代码，通过 `side:=left` 或 `side:=right` 选择对应的 MANUS 标定、retarget YAML、command YAML 和 L20 URDF。
+左右手共用同一套代码，通过 `side:=left` 或 `side:=right` 选择单手，通过
+`side:=both` 同时启动左右两套控制链。每一侧使用对应的 MANUS 标定、retarget
+YAML、command YAML 和 L20 URDF。
 
 ## 2. 两条正式运行入口
 
@@ -92,7 +94,9 @@ src/l20_description/urdf/linkerhand_L20v10.1_right.urdf
 MANUS_RIGHT_CALIBRATION
 ```
 
-仿真和真机 launch 都已经把另一只手的节点放在条件分支里；只会运行所选 side 的控制器、adapter 和 driver，但 MANUS publisher 会启动一次并发布两只手的消息。
+仿真和真机 launch 都已经把左右手节点放在条件分支里；单手模式只运行所选
+side 的控制器、adapter 和 driver，`side:=both` 会同时运行两侧节点。MANUS
+publisher 无论哪种模式都只启动一次，并发布两只手的消息。
 
 ## 3. 两条命令的依赖筛选
 

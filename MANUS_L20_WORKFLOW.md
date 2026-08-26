@@ -1,7 +1,7 @@
 # MANUS L20 Workflow
 
 This workspace is scoped to the MANUS-to-LinkerHand L20 hand path. The same
-launch files support `side:=left` and `side:=right`.
+launch files support `side:=left`, `side:=right`, and `side:=both`.
 
 ```text
 MANUS SDK -> manus_ros2 -> ManusGlove/raw_nodes
@@ -75,6 +75,15 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
 MuJoCo thumb mode: the thumb keeps its calibrated continuous qpos while the
 four long fingers use the L20 command mapping. MuJoCo never sends CAN.
 
+Both hands can be started together with the same launch file:
+
+```bash
+ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
+  side:=both \
+  manus_layout:=l20_native_25 \
+  thumb_sim_mode:=angles
+```
+
 Useful non-motion diagnostics are `filter_alpha`, `frame`, and the published
 `/manus/{side}/l20_25_landmarks` and `/l20/{side}/sim_joint_states` topics.
 They are not additional control paths.
@@ -95,7 +104,20 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
   debug_thumb_command:=false
 ```
 
-Right hand: use the same command with `side:=right`.
+Right hand: use the same command with `side:=right`. Use `side:=both` to
+start both hardware control paths together; by default both drivers receive
+the shared `l20_can` interface and keep separate left/right command topics.
+Use `l20_left_can:=...` and `l20_right_can:=...` when the hands use separate
+CAN interfaces.
+
+```bash
+ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=both \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  l20_can:=can0 \
+  debug_thumb_command:=false
+```
 
 The dry-run command is identical except for
 `enable_l20_hardware:=false`. The CAN interface must be configured for the

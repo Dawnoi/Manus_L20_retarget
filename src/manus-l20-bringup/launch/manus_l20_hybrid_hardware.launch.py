@@ -41,7 +41,11 @@ def generate_launch_description() -> LaunchDescription:
 
     side = LaunchConfiguration("side")
     def side_condition(requested: str) -> IfCondition:
-        return IfCondition(PythonExpression(["'", side, "' == '", requested, "'"]))
+        return IfCondition(
+            PythonExpression([
+                "'", side, "' == '", requested, "' or '", side, "' == 'both'"
+            ])
+        )
 
     def hardware_nodes(
         requested_side: str,
@@ -50,6 +54,7 @@ def generate_launch_description() -> LaunchDescription:
         command_topic: str,
         sdk_command_topic: str,
         safe_command: list[int],
+        can_arg: str,
     ) -> list[Node]:
         return [
             Node(
@@ -111,7 +116,7 @@ def generate_launch_description() -> LaunchDescription:
                     "joint_states_topic": f"/l20/{requested_side}/joint_states",
                     "hand_side": requested_side,
                     "hand_joint": "L20",
-                    "can": LaunchConfiguration("l20_can"),
+                    "can": LaunchConfiguration(can_arg),
                     "sdk_root": LaunchConfiguration("l20_sdk_root"),
                     "enable_hardware": LaunchConfiguration("enable_l20_hardware"),
                     # The driver's e-stop bypasses the command adapter, so
@@ -122,10 +127,25 @@ def generate_launch_description() -> LaunchDescription:
         ]
 
     return LaunchDescription([
-        DeclareLaunchArgument("side", default_value="left", choices=("left", "right")),
+        DeclareLaunchArgument(
+            "side",
+            default_value="left",
+            choices=("left", "right", "both"),
+            description="Start the left hand, right hand, or both hand control paths.",
+        ),
         # Hardware stays opt-in even though this launch includes the driver.
         DeclareLaunchArgument("enable_l20_hardware", default_value="false"),
         DeclareLaunchArgument("l20_can", default_value="can0"),
+        DeclareLaunchArgument(
+            "l20_left_can",
+            default_value=LaunchConfiguration("l20_can"),
+            description="CAN interface for the left L20; defaults to l20_can.",
+        ),
+        DeclareLaunchArgument(
+            "l20_right_can",
+            default_value=LaunchConfiguration("l20_can"),
+            description="CAN interface for the right L20; defaults to l20_can.",
+        ),
         DeclareLaunchArgument("control_rate", default_value="60.0"),
         DeclareLaunchArgument(
             "command_limiter_enabled",
@@ -167,6 +187,7 @@ def generate_launch_description() -> LaunchDescription:
             "/l20/left/command",
             "/l20/left/sdk_command",
             sdk_safe_command,
+            "l20_left_can",
         ),
         *hardware_nodes(
             "right",
@@ -175,5 +196,6 @@ def generate_launch_description() -> LaunchDescription:
             "/l20/right/command",
             "/l20/right/sdk_command",
             sdk_safe_command,
+            "l20_right_can",
         ),
     ])
