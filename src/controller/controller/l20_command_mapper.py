@@ -1,7 +1,7 @@
-"""Map Wuji optimizer qpos vectors to LinkerHand L20 SDK command bytes.
+"""Map L20 optimizer qpos vectors to LinkerHand L20 SDK command bytes.
 
 This module intentionally contains no retargeting logic.  It only converts the
-named joints produced by Wuji's URDF-backed optimizer into the 20-byte L20 SDK
+named joints produced by the URDF-backed optimizer into the 20-byte L20 SDK
 layout, preserving the physical mimic ratios declared by the L20 URDF.
 """
 from __future__ import annotations

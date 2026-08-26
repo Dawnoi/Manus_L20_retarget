@@ -22,11 +22,11 @@ FINGER_SLOTS = {
     "Pinky": (17, 18, 19, 20),
 }
 
-# Wuji follows MediaPipe's 21-landmark anatomy.  The thumb is intentionally
+# The legacy 21-point companion follows MediaPipe's anatomy.  The thumb is intentionally
 # different from the long fingers: its four slots are CMC/MCP/IP/TIP, while
 # long-finger slots are MCP/PIP/DIP/TIP.  MANUS names the four thumb nodes
-# MCP/PIP/DIP/TIP; they are assigned in order to those Wuji thumb slots.
-WUJI_21_JOINTS = {
+# MCP/PIP/DIP/TIP; they are assigned in order to the MediaPipe thumb slots.
+MEDIAPIPE_21_JOINTS = {
     "Thumb": ("CMC", "MCP", "IP", "TIP"),
     "Index": ("MCP", "PIP", "DIP", "TIP"),
     "Middle": ("MCP", "PIP", "DIP", "TIP"),
@@ -61,11 +61,11 @@ for _native_chain in FINGER_CHAINS:
     )
     _native_offset += _native_count
 
-# Keep the calibrated MANUS-to-Wuji orientation as the default. The Retargeter
+# Keep the calibrated MANUS-to-L20 orientation as the default. The Retargeter
 # subsequently estimates a palm frame and applies side-specific transforms.
 TRANSFORMS = {
     "identity": np.eye(3, dtype=np.float64),
-    "manus_legacy_wuji": np.diag([1.0, -1.0, 1.0]),
+    "manus_to_l20": np.diag([1.0, -1.0, 1.0]),
     "manus_y_up_to_rh": np.array(
         [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]],
         dtype=np.float64,
@@ -80,11 +80,11 @@ _JOINT_ALIASES = {joint.lower(): joint for joint in ("MCP", "PIP", "IP", "DIP", 
 def manus_raw_nodes_to_mediapipe(
     raw_nodes: Iterable[object],
     *,
-    transform: str = "manus_legacy_wuji",
+    transform: str = "manus_to_l20",
 ) -> np.ndarray:
-    """Build the legacy 21-point companion for generic Wuji callers.
+    """Build the legacy 21-point companion for generic retargeting callers.
 
-    The thumb slots are Wuji's ``CMC, MCP, IP, TIP`` and receive MANUS's
+    The thumb slots are ``CMC, MCP, IP, TIP`` and receive MANUS's
     ``MCP, PIP, DIP, TIP`` nodes in order. Long-finger slots use the ordinary
     ``MCP, PIP, DIP, TIP`` contract. The active L20 runtime does not use this
     compatibility view; it uses ``manus_raw_nodes_to_l20_25``. Incomplete,
@@ -193,9 +193,9 @@ manus_raw_nodes_to_native_manus = manus_raw_nodes_to_l20_25
 def manus_raw_nodes_to_palm_frame_reference(
     raw_nodes: Iterable[object],
     *,
-    transform: str = "manus_legacy_wuji",
+    transform: str = "manus_to_l20",
 ) -> np.ndarray:
-    """Return stable MANUS palm-frame references in the Wuji input frame.
+    """Return stable MANUS palm-frame references in the L20 input frame.
 
     The returned points are ``[wrist, index MCP, middle MCP]``. They are kept
     separate from the 21-point thumb companion so palm-frame estimation always

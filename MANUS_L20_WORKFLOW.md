@@ -6,7 +6,7 @@ launch files support `side:=left` and `side:=right`.
 ```text
 MANUS SDK -> manus_ros2 -> ManusGlove/raw_nodes
           -> one canonical L20 25-point skeleton
-          -> Wuji Retargeter / one AdaptiveOptimizerAnalytical problem
+          -> MANUS-L20 analytical retargeter / one AdaptiveOptimizerAnalytical problem
           -> canonical L20 uint8[20]
           -> MuJoCo or SDK adapter -> L20 CAN
 ```
@@ -22,8 +22,8 @@ source install/setup.bash
 
 `tools/setup_xr_env.sh` activates the `xr` Conda environment, sources ROS
 Humble, and provides NumPy, SciPy, MuJoCo, NLopt, Pinocchio and PyYAML. The
-workspace itself provides `wuji_retargeting`; no external Wuji checkout is
-required.
+workspace itself provides `manus_l20_retargeting`; no external retargeting
+checkout is required.
 
 ## Required Runtime Pieces
 
@@ -37,11 +37,11 @@ The shared software path requires:
 
 ```text
 src/controller
-src/wuji-retargeting
+src/manus-l20-retargeting
 src/input_devices/manus_input/manus_ros2
 src/input_devices/manus_input/manus_ros2_msgs
 src/l20_description
-src/wuji_teleop_bringup
+src/manus_l20_bringup
 ```
 
 The hardware path additionally requires the local `l20_driver` package and
@@ -56,7 +56,7 @@ require CAN, `l20_driver`, or the SDK adapter.
 Left hand:
 
 ```bash
-ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
   side:=left \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
@@ -65,7 +65,7 @@ ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
 Right hand:
 
 ```bash
-ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
   side:=right \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
@@ -87,7 +87,7 @@ fixed, the MANUS skeleton is valid, and the software e-stop is available.
 Left hand:
 
 ```bash
-ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
+ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
   side:=left \
   manus_layout:=l20_native_25 \
   enable_l20_hardware:=true \
@@ -148,6 +148,6 @@ thumb-zero calibration data.
 
 The active runtime no longer contains selectable legacy layouts, distal-mode
 switches, thumb-zero calibration, MuJoCo byte/compare modes, Tianji static
-transforms, or a second Wuji Hand controller path. The retained SDK adapter,
+transforms, or a second legacy hand controller path. The retained SDK adapter,
 command mapper, rate limiter, L20 driver, both hands' URDF/configuration, and
 MANUS calibration code are all consumed by the two launch commands above.

@@ -1,0 +1,32 @@
+from setuptools import setup
+import os
+from glob import glob
+
+package_name = 'manus_l20_bringup'
+
+setup(
+    name=package_name,
+    version='0.1.0',
+    packages=[package_name],
+    data_files=[
+        ('share/ament_index/resource_index/packages',
+            ['resource/' + package_name]),
+        ('share/' + package_name, ['package.xml']),
+        # Install launch files
+        (os.path.join('share', package_name, 'launch'),
+            glob('launch/*.py')),
+        # Install config files used by the active L20 launch files
+        (os.path.join('share', package_name, 'config'),
+            glob('config/*.yaml')),
+    ],
+    install_requires=['setuptools', 'pyyaml'],
+    zip_safe=True,
+    maintainer='Wentao Zhang',
+    maintainer_email='maintainers@wuji-tec.com',
+    description='Launch files for MANUS glove to LinkerHand L20 teleoperation',
+    license='MIT',
+    tests_require=['pytest'],
+    entry_points={
+        'console_scripts': [],
+    },
+)

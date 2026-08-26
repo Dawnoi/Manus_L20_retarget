@@ -30,7 +30,7 @@ def scale_native_manus_long_fingers(
     long finger is scaled independently about the wrist using the sum of its
     bone lengths, not its current wrist-to-tip chord. This keeps segment
     lengths constant while the finger bends. The helper is display-only; it
-    does not alter the target sent to the unified Wuji IK objective.
+    does not alter the target sent to the unified L20 IK objective.
     """
     values = np.asarray(keypoints, dtype=np.float64)
     targets = np.asarray(target_chain_lengths, dtype=np.float64)
@@ -62,20 +62,20 @@ class L20RetargetGeometry:
     segment_lengths: np.ndarray
     segment_directions: np.ndarray
     # Native L20 long-finger geometry is optional for backwards compatibility
-    # with callers that only use the 21-point Wuji target path.
+    # with callers that only use the legacy 21-point target path.
     native_neutral_keypoints: np.ndarray | None = None
     native_long_segment_lengths: np.ndarray | None = None
     native_long_segment_directions: np.ndarray | None = None
     # Cartesian bias applied to the thumb's downstream target points, in the
-    # transformed Wuji frame and meters. The CMC root remains anchored to L20.
+    # transformed L20 frame and meters. The CMC root remains anchored to L20.
     thumb_target_offset_m: np.ndarray | None = None
-    # Per-long-finger Cartesian bias applied to the four downstream target
-    # points (PIP/IP/DIP/TIP). The MCP root remains anchored to L20.
+    # Per-long-finger Cartesian bias applied to each complete target chain.
+    # Translating all five points keeps that target chain's segment lengths.
     long_finger_target_offset_m: np.ndarray | None = None
 
     @classmethod
     def from_retargeter(cls, retargeter: Any) -> "L20RetargetGeometry":
-        """Extract neutral L20 chain geometry from a Wuji retargeter instance."""
+        """Extract neutral L20 chain geometry from a retargeter instance."""
         robot = retargeter.optimizer.robot
         optimizer_cfg = retargeter.config.get("optimizer", {})
         link_naming = optimizer_cfg.get("link_naming")
@@ -152,7 +152,7 @@ class L20RetargetGeometry:
         the L20 palm frame; independently normalizing each segment would only
         fix bone lengths and would leave the palm scale/orientation mismatch.
 
-        The thumb uses the established four-point Wuji geometry and is
+        The thumb uses the established four-point geometry and is
         intentionally excluded from long-finger palm registration.
         """
         source = np.asarray(keypoints, dtype=np.float64)
@@ -217,10 +217,9 @@ class L20RetargetGeometry:
                 previous = previous + direction * lengths[finger_index, segment_index]
                 target[to_slot] = previous
             if long_offset is not None:
-                # Keep MCP fixed and bias only the downstream target points.
-                # This makes the setting a direct target offset instead of a
-                # rigid palm/CMC translation.
-                target[np.asarray(slots[1:], dtype=np.int64)] += long_offset[finger_index]
+                # Translate the complete target chain. This is a position
+                # offset, not a change to any target bone length.
+                target[np.asarray(slots, dtype=np.int64)] += long_offset[finger_index]
         return target
 
     def _fixed_chain_target(
@@ -375,7 +374,7 @@ def robot_keypoints_from_fk(
     link_naming: dict[str, Any],
     qpos: np.ndarray,
 ) -> np.ndarray:
-    """Return L20 FK landmarks in Wuji's standard 21-point layout."""
+    """Return L20 FK landmarks in the standard 21-point layout."""
     return _robot_keypoints_from_fk(robot, link_naming, qpos)
 
 

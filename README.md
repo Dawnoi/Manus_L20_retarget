@@ -3,7 +3,7 @@
 This ROS 2 workspace contains one supported hand teleoperation path:
 
 ```text
-MANUS glove -> MANUS ROS 2 publisher -> native-25 Wuji retargeting
+MANUS glove -> MANUS ROS 2 publisher -> native-25 MANUS-L20 retargeting
             -> L20 20-byte command -> MuJoCo or L20 CAN hardware
 ```
 
@@ -22,7 +22,7 @@ source install/setup.bash
 Left-hand MuJoCo:
 
 ```bash
-ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
+ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
   side:=left \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
@@ -31,7 +31,7 @@ ros2 launch wuji_teleop_bringup manus_l20_hybrid_mujoco.launch.py \
 Left-hand hardware:
 
 ```bash
-ros2 launch wuji_teleop_bringup manus_l20_hybrid_hardware.launch.py \
+ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
   side:=left \
   manus_layout:=l20_native_25 \
   enable_l20_hardware:=true \
@@ -49,10 +49,10 @@ The two launch commands share:
 
 - `manus_ros2` and `manus_ros2_msgs` for MANUS data;
 - `src/controller/controller/manus_landmarks.py` for semantic skeleton parsing;
-- the vendored `src/wuji-retargeting` package for Wuji IK;
+- the `src/manus-l20-retargeting` package for analytical IK;
 - both side-specific L20 retargeting and command YAML files;
 - `l20_description` for the L20 URDF and meshes;
-- `wuji_teleop_bringup` for the two active launch files;
+- `manus_l20_bringup` for the two active launch files;
 - the `xr` runtime configured by `tools/setup_xr_env.sh`.
 
 Hardware additionally uses the local `l20_driver`, `vendor/l20_sdk`,
@@ -72,10 +72,10 @@ Close the calibration UI before starting either motion launch.
 ## Native-25 Contract
 
 `manus_layout:=l20_native_25` is the only supported layout. The thumb keeps a
-fixed 21-point companion for its calibrated Wuji objective:
+fixed 21-point companion for its calibrated thumb objective:
 
 ```text
-thumb: MANUS MCP/PIP/DIP/TIP -> Wuji CMC/MCP/IP/TIP
+thumb: MANUS MCP/PIP/DIP/TIP -> L20 CMC/MCP/IP/TIP
 long fingers: MCP/PIP/DIP/TIP
 ```
 
@@ -93,13 +93,13 @@ independent command joints. Invalid or incomplete MANUS frames are dropped.
 ```text
 src/input_devices/manus_input/manus_ros2/   MANUS SDK publisher
 src/controller/                             parser, IK boundary, L20 commands
-src/wuji-retargeting/                       vendored Wuji optimizer
+src/manus-l20-retargeting/                   MANUS-L20 analytical optimizer
 src/l20_description/                        L20 URDF and meshes
 src/l20_driver/                             CAN/SDK driver (local package)
-src/wuji_teleop_bringup/                    two launch files
+src/manus_l20_bringup/                    two launch files
 tools/                                      environment and MANUS calibration UI
 ```
 
-The old Wuji Glove, Wuji Hand, PICO, SteamVR, Tianji, camera and Docker
+The old alternate glove, hand, PICO, SteamVR, Tianji, camera and Docker
 teleoperation paths are outside this workspace's supported L20 runtime and are
 not required by the commands above.

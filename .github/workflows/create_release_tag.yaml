@@ -47,7 +47,7 @@ jobs:
           git config user.name "GitHub Actions Bot"
           git config user.email "actions@github.com"
 
-          git tag -a "${VERSION}" -m "Release ${VERSION} of wuji-hand-teleop"
+          git tag -a "${VERSION}" -m "Release ${VERSION} of manus-l20-retarget"
           git push origin "${VERSION}"
 
           echo "Tag ${VERSION} created successfully!"

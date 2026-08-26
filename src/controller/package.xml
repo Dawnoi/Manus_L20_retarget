@@ -16,7 +16,7 @@
   <depend>manus_ros2_msgs</depend>
 
   <!-- MANUS-L20 retargeting dependency -->
-  <exec_depend>wuji_retargeting</exec_depend>
+  <exec_depend>manus_l20_retargeting</exec_depend>
 
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>

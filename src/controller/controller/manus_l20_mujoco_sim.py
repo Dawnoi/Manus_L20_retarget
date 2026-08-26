@@ -1,4 +1,4 @@
-"""Visualize MANUS-to-L20 retargeting with Wuji and MuJoCo, without CAN output."""
+"""Visualize MANUS-to-L20 retargeting with MuJoCo, without CAN output."""
 from __future__ import annotations
 
 import argparse
@@ -42,7 +42,7 @@ LONG_FINGER_COMMAND_SLOTS = (1, 2, 3, 4, 6, 7, 8, 9, 16, 17, 18, 19)
 
 
 class ManusL20MujocoSim(Node):
-    """Visualize the native-25 Wuji/L20 command path in MuJoCo."""
+    """Visualize the native-25 L20 command path in MuJoCo."""
 
     def __init__(
         self,
@@ -62,8 +62,8 @@ class ManusL20MujocoSim(Node):
             raise ValueError(f"side must be 'left' or 'right', got {side!r}")
 
         from manus_ros2_msgs.msg import ManusGlove
-        from wuji_retargeting import Retargeter
-        from wuji_retargeting.viz.skeleton_drawer import SkeletonDrawer
+        from manus_l20_retargeting import Retargeter
+        from manus_l20_retargeting.viz.skeleton_drawer import SkeletonDrawer
 
         self._side = side
         self._manus_transform = manus_transform
@@ -172,9 +172,9 @@ class ManusL20MujocoSim(Node):
         self.create_timer(1.0 / SIMULATION_RATE_HZ, self.step)
         self.get_logger().info(
             f"MuJoCo simulation ready: side={side}, nq={self._model.nq}, "
-            f"Wuji independent_qpos={len(self._retargeter.optimizer.robot.dof_joint_names)}, "
+            f"L20 independent_qpos={len(self._retargeter.optimizer.robot.dof_joint_names)}, "
             f"filter_alpha={filter_alpha:.2f}, "
-            f"wuji_keypoint_layout={self._retargeter.optimizer.keypoint_layout}, "
+            f"keypoint_layout={self._retargeter.optimizer.keypoint_layout}, "
             f"thumb_sim_mode={self._thumb_sim_mode}"
         )
 
@@ -265,7 +265,7 @@ class ManusL20MujocoSim(Node):
     def _write_mujoco_qpos(self, qpos: np.ndarray) -> None:
         values = np.asarray(qpos, dtype=np.float64)
         if values.ndim != 1 or not np.isfinite(values).all():
-            raise ValueError(f"Wuji qpos must be a finite vector, got {values.shape}")
+            raise ValueError(f"L20 qpos must be a finite vector, got {values.shape}")
         for joint_id, joint_name in enumerate(self._joint_names):
             source_name, multiplier, offset = self._mimic.get(
                 joint_name, (joint_name, 1.0, 0.0)
@@ -277,19 +277,19 @@ class ManusL20MujocoSim(Node):
 
     def _qpos_from_l20_command(
         self,
-        wuji_qpos: np.ndarray,
+        l20_qpos: np.ndarray,
         command: np.ndarray,
         *,
         include_thumb: bool,
     ) -> np.ndarray:
         """Invert L20 command bytes into the MuJoCo independent qpos vector.
 
-        With ``include_thumb=False``, this preserves the continuous Wuji thumb
+        With ``include_thumb=False``, this preserves the continuous L20 thumb
         behavior and reconstructs the final long-finger command bytes.
         With ``include_thumb=True``, every mapped L20 joint is reconstructed
         from its actual 8-bit command value for a hardware-faithful preview.
         """
-        result = np.asarray(wuji_qpos, dtype=np.float64).copy()
+        result = np.asarray(l20_qpos, dtype=np.float64).copy()
         targets = self._mapper.qpos_targets_from_command(command)
         slot_indices = (
             range(len(self._mapper.slots))
@@ -305,7 +305,7 @@ class ManusL20MujocoSim(Node):
         return result
 
     def draw_overlay(self, scene) -> None:
-        """Overlay MANUS/Wuji target landmarks and L20 FK in one wrist frame."""
+        """Overlay MANUS target landmarks and L20 FK in one wrist frame."""
         if self._skeleton_drawer is not None:
             self._skeleton_drawer.draw(
                 scene,
@@ -471,13 +471,13 @@ def _default_config(filename: str) -> str:
 
 
 def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="MANUS -> Wuji -> L20 MuJoCo simulation")
+    parser = argparse.ArgumentParser(description="MANUS -> L20 MuJoCo simulation")
     parser.add_argument("--side", required=True, choices=("left", "right"))
     parser.add_argument("--retarget-config")
     parser.add_argument("--command-config")
     parser.add_argument("--urdf", required=True)
     parser.add_argument("--landmarks-topic")
-    parser.add_argument("--manus-transform", default="manus_legacy_wuji")
+    parser.add_argument("--manus-transform", default="manus_to_l20")
     parser.add_argument(
         "--manus-layout",
         default="l20_native_25",

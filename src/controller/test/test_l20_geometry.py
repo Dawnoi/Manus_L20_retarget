@@ -195,7 +195,7 @@ def test_native_thumb_target_offset_moves_downstream_points_only():
     ])
 
 
-def test_native_long_finger_target_offset_moves_downstream_points_only():
+def test_native_long_finger_target_offset_translates_complete_chain():
     neutral = np.zeros((25, 3), dtype=np.float64)
     native_lengths = np.ones((4, 5), dtype=np.float64)
     native_directions = np.zeros((4, 5, 3), dtype=np.float64)
@@ -222,13 +222,17 @@ def test_native_long_finger_target_offset_moves_downstream_points_only():
 
     target = geometry.native_25_target_keypoints(source)
 
-    np.testing.assert_allclose(target[10], [0.0, 0.0, 0.0])
+    np.testing.assert_allclose(target[10], [0.01, 0.0, -0.02])
     np.testing.assert_allclose(target[11:15], [
         [0.01, 0.0, 0.98],
         [0.01, 0.0, 1.98],
         [0.01, 0.0, 2.98],
         [0.01, 0.0, 3.98],
     ])
+    np.testing.assert_allclose(
+        np.linalg.norm(np.diff(target[10:15], axis=0), axis=1),
+        1.0,
+    )
     np.testing.assert_allclose(target[5:10], [
         [0.0, 0.0, 0.0],
         [0.0, 0.0, 1.0],

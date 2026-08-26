@@ -33,7 +33,7 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'manus_l20_hybrid_controller = controller.manus_l20_wuji_node:main',
+            'manus_l20_hybrid_controller = controller.manus_l20_controller_node:main',
             'manus_l20_mujoco_sim = controller.manus_l20_mujoco_sim:main',
             'l20_sdk_command_adapter = controller.l20_sdk_command_adapter:main',
         ],

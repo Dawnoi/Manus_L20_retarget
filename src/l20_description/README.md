@@ -9,7 +9,7 @@ The package keeps both hand variants in one description package:
 ```text
 l20_description/
 ├── urdf/
-│   ├── linkerhand_L20v10.1_left_wuji_compatible.urdf
+│   ├── linkerhand_L20v10.1_left.urdf
 │   └── linkerhand_L20v10.1_right.urdf
 └── meshes/
     ├── left/

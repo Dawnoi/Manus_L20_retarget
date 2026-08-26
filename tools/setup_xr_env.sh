@@ -25,7 +25,7 @@ fi
 
 source /opt/ros/humble/setup.bash
 if [[ -f "$workspace_root/install/setup.bash" &&
-      -f "$workspace_root/install/wuji_retargeting/share/wuji_retargeting/package.sh" ]]; then
+      -f "$workspace_root/install/manus_l20_retargeting/share/manus_l20_retargeting/package.sh" ]]; then
   source "$workspace_root/install/setup.bash"
 fi
 
@@ -36,9 +36,9 @@ export PYTHONNOUSERSITE=1
 export PYTHONPATH="$PIN_CMEEL_PREFIX/lib/python3.10/site-packages:$CONDA_RETARGET_SITE:${PYTHONPATH:-}"
 export LD_LIBRARY_PATH="$PIN_CMEEL_PREFIX/lib:$PIN_CMEEL_PREFIX/lib64:$xr_prefix/lib:${LD_LIBRARY_PATH:-}"
 export MUJOCO_PYTHONPATH="$CONDA_RETARGET_SITE"
-export WUJI_L20_ROOT="$workspace_root"
+export MANUS_L20_ROOT="$workspace_root"
 export L20_SDK_ROOT="$workspace_root/vendor/l20_sdk"
-export L20_LEFT_URDF="$workspace_root/src/l20_description/urdf/linkerhand_L20v10.1_left_wuji_compatible.urdf"
+export L20_LEFT_URDF="$workspace_root/src/l20_description/urdf/linkerhand_L20v10.1_left.urdf"
 export L20_RIGHT_URDF="${L20_RIGHT_URDF:-$workspace_root/src/l20_description/urdf/linkerhand_L20v10.1_right.urdf}"
 
 "$xr_prefix/bin/python" - <<'PY'
@@ -52,11 +52,11 @@ if missing:
 for name in required:
     __import__(name)
 print("xr runtime ready:", sys.executable)
-if importlib.util.find_spec("wuji_retargeting") is None:
-    print("注意：当前工作区还没有构建 wuji_retargeting，请先运行 colcon build。")
+if importlib.util.find_spec("manus_l20_retargeting") is None:
+    print("注意：当前工作区还没有构建 manus_l20_retargeting，请先运行 colcon build。")
 PY
 
-echo "WUJI_L20_ROOT=$WUJI_L20_ROOT"
+echo "MANUS_L20_ROOT=$MANUS_L20_ROOT"
 echo "L20_SDK_ROOT=$L20_SDK_ROOT"
 echo "L20_LEFT_URDF=$L20_LEFT_URDF"
 echo "L20_RIGHT_URDF=$L20_RIGHT_URDF"

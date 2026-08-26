@@ -5,7 +5,7 @@ import pytest
 
 from controller.manus_landmarks import (
     L20_25_JOINTS,
-    WUJI_21_JOINTS,
+    MEDIAPIPE_21_JOINTS,
     manus_raw_nodes_to_mediapipe,
     manus_raw_nodes_to_l20_25,
     manus_raw_nodes_to_palm_frame_reference,
@@ -48,8 +48,8 @@ def test_semantic_mapping_ignores_raw_node_order_and_uses_dip():
 
 def test_native_25_keeps_standard_21_companion_for_thumb_pipeline():
     landmarks = manus_raw_nodes_to_mediapipe(_complete_nodes(), transform="identity")
-    assert WUJI_21_JOINTS["Thumb"] == ("CMC", "MCP", "IP", "TIP")
-    assert WUJI_21_JOINTS["Index"] == ("MCP", "PIP", "DIP", "TIP")
+    assert MEDIAPIPE_21_JOINTS["Thumb"] == ("CMC", "MCP", "IP", "TIP")
+    assert MEDIAPIPE_21_JOINTS["Index"] == ("MCP", "PIP", "DIP", "TIP")
     # Native five-point long-finger data is supplied through the separate
     # 25-point contract. The accompanying 21-point array remains conventional
     # so it cannot alter the calibrated thumb optimizer semantics.
