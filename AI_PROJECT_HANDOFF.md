@@ -30,11 +30,11 @@ MANUS SDK
 
 ```text
 branch: refactor/l20-only-cleanup
-HEAD:   当前工作区的重命名与品牌清理变更（尚未提交）
+HEAD:   e32d9ef5fb223bc208f254e8edc714c44ff83cd2
 ```
 
-当前工作区另有用户对右手 YAML 的未提交调参和一个未跟踪的 `log.txt`。接手时必须先执行
-`git status`，不要覆盖或回滚已有修改，也不要把 `log.txt` 自动加入提交。
+当前工作区有本次触觉模块的未提交实现，以及用户对左手 command YAML 的未提交调参。
+接手时必须先执行 `git status`，不要覆盖或回滚已有修改。
 
 当前运行时只支持一个布局：
 
@@ -121,6 +121,9 @@ Python 3.10, numpy, scipy, PyYAML, MuJoCo, NLopt, Pinocchio
 
 ROS2 侧主要需要 ROS Humble、`rclpy`、`std_msgs`、`sensor_msgs`、`geometry_msgs`、`launch`、`launch_ros` 以及 MANUS 消息包。
 
+启用触觉时还需要当前工作区的 `manus_l20_haptics_msgs` 和
+`manus_l20_haptics`，以及 `vendor/l20_sdk` 中的 Python CAN 依赖。
+
 ### 3.2 只有 MuJoCo 需要
 
 ```text
@@ -141,12 +144,14 @@ l20_sdk_command_adapter
 可用并正确配置的 can0
 ```
 
-真机 launch 启动三个 side 条件节点：
+真机 launch 默认启动三个 side 条件节点；设置 `enable_haptics:=true` 后再启动两个触觉节点：
 
 ```text
 manus_l20_controller -> /l20/{side}/command
 l20_sdk_command_adapter     -> /l20/{side}/sdk_command
 l20_driver/driver_node      -> L20 CAN
+manus_l20_tactile_source    -> L20 tactile CAN（可选）
+manus_l20_haptic_feedback   -> MANUS vibration command（可选）
 ```
 
 `enable_l20_hardware:=false` 仍会启动 driver 节点，但 driver 处于 dry-run，不应实际驱动硬件。
@@ -186,10 +191,12 @@ src/
 │       └── vector.py             保留的 VectorOptimizer 实验接口
 ├── input_devices/manus_input/
 │   ├── manus_ros2/              MANUS SDK C++ publisher
-│   └── manus_ros2_msgs/          ManusGlove/ManusRawNode 消息
+│   └── manus_ros2_msgs/          ManusGlove/ManusRawNode/ManusVibrationCommand 消息
+├── manus-l20-haptics-msgs/                  FingerForce 消息
+├── manus-l20-haptics/                       L20 触觉读取和 MANUS 振动映射
 ├── l20_description/             L20 URDF 和 meshes
 ├── l20_driver/                  L20 CAN/SDK driver
-└── manus_l20_bringup/         两个 active launch 文件
+└── manus-l20-bringup/         两个 active launch 文件
 
 tools/
 ├── setup_xr_env.sh              xr 环境和路径初始化
@@ -849,4 +856,62 @@ target offset:
 
 不要从 temp/external-retargeting-snapshot 或 third_party/external-retargeting-snapshot 加载 active analytical code。
 先检查 git status、当前 YAML 和 manus_l20_retargeting.__file__。
+
 ```
+
+## 20. 触觉反馈模块
+
+触觉模块只在硬件 launch 设置 `enable_haptics:=true` 时启动，默认不会改变原有
+运动控制链：
+
+```text
+L20 tactile CAN query (0x20 through 0x23)
+  -> manus_l20_tactile_source
+  -> /manus_l20_haptics/{side}/force (FingerForce)
+  -> manus_l20_haptic_feedback
+  -> /manus_glove_1/vibration_cmd (left) or /manus_glove_0/vibration_cmd (right)
+  -> manus_data_publisher
+  -> MANUS five-finger vibration
+```
+
+新增包和职责：
+
+```text
+manus_l20_haptics_msgs
+  -> FingerForce: 法向力、切向力、切向方向、接近量、valid
+manus_l20_haptics
+  -> tactile_source_node: 通过 vendor/l20_sdk 读取 L20 触觉查询帧
+  -> haptic_feedback_node: 法向力归一化、阈值、attack/release 低通、五指映射
+```
+
+触觉查询使用 `hand_joint=L20`，和实际运动 driver 使用同一 L20 SDK 协议。标量
+压力模式查询 `0x20` 至 `0x23`；L20 SDK 的查询函数通过更新内部缓存返回数据，
+触觉源会兼容读取这些缓存。`read_mode=auto` 仅在 SDK 报告矩阵传感器时选择矩阵
+查询，否则使用标量压力查询。默认轮询频率为 10 Hz，避免和 60 Hz 运动命令争用
+CAN 访问过多。`normal_force` 默认按 100.0 满幅归一化，具体参数在
+`src/manus-l20-haptics/config/` 中调整。
+
+MANUS 发布器的公共 topic 编号固定为右手 `manus_glove_0`、左手
+`manus_glove_1`，不依赖手套发现顺序；振动回调使用真实 SDK glove ID 调用
+`CoreSdk_VibrateFingersForGlove()`。发布器退出时会发送五指零振动。
+
+触觉单独 smoke test：
+
+```bash
+ros2 launch manus_l20_haptics manus_l20_haptics.launch.py \
+  hand_side:=left can:=can0 glove_id:=1 mock:=true
+ros2 topic echo /manus_l20_haptics/force
+ros2 topic echo /manus_glove_1/vibration_cmd
+```
+
+完整左手真机启动：
+
+```bash
+ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=left manus_layout:=l20_native_25 enable_l20_hardware:=true \
+  enable_haptics:=true l20_can:=can0 debug_thumb_command:=false
+```
+
+触觉源和 L20 运动驱动会并行访问同一 SocketCAN 接口。若现场出现查询延迟或
+运动控制抖动，先将 `tactile_rate_hz` 降到 5，再分别检查两条 CAN 数据流；不要
+把触觉查询塞入 60 Hz 运动控制回调。

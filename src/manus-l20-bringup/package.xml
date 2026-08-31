@@ -20,6 +20,7 @@
   <exec_depend>l20_driver</exec_depend>
   <exec_depend>l20_description</exec_depend>
   <exec_depend>manus_l20_controller</exec_depend>
+  <exec_depend>manus_l20_haptics</exec_depend>
 
   <export>
     <build_type>ament_python</build_type>

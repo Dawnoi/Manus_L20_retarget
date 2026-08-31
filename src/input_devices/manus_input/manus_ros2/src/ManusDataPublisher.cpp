@@ -88,6 +88,14 @@ ManusDataPublisher::ManusDataPublisher() : Node("manus_data_publisher")
 
 ManusDataPublisher::~ManusDataPublisher()
 {
+    // Stop all motors before the SDK is disconnected.  Use the publisher map
+    // because it contains the real SDK glove IDs independently of topic order.
+    const float t_ZeroVibration[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    for (const auto& t_Entry : m_GlovePublisher) {
+        std::lock_guard<std::mutex> t_Lock(m_VibrationMutex);
+        CoreSdk_VibrateFingersForGlove(t_Entry.first, t_ZeroVibration);
+    }
+
     // loop is over. disconnect it all
     ClientLog::print("MANUS data publisher is done, shutting down.");
     ShutDown();
@@ -369,10 +377,51 @@ void ManusDataPublisher::PublishCallback()
         //Find a publisher for the glove, if not present create one
         auto t_Publisher = m_GlovePublisher.find(t_Msg.glove_id);
         if(t_Publisher == m_GlovePublisher.end()){
+            // Keep the public topic contract independent of connection order:
+            // right hand is glove_0 and left hand is glove_1.
+            const size_t t_TopicIndex =
+                t_Side == Side_Left ? 1 : t_Side == Side_Right ? 0 : m_GlovePublisher.size();
+            const std::string t_TopicName =
+                "manus_glove_" + std::to_string(t_TopicIndex);
             auto t_NewPublisher = this->create_publisher<manus_ros2_msgs::msg::ManusGlove>(
-                "manus_glove_" + std::to_string(m_GlovePublisher.size()),
+                t_TopicName,
                 rclcpp::SensorDataQoS());
             t_Publisher = m_GlovePublisher.emplace(t_Msg.glove_id, t_NewPublisher).first;
+
+            const std::string t_VibrationTopic = t_TopicName + "/vibration_cmd";
+            auto t_VibrationSubscriber = this->create_subscription<manus_ros2_msgs::msg::ManusVibrationCommand>(
+                t_VibrationTopic,
+                rclcpp::QoS(10).reliable(),
+                [this, t_GloveId = t_Msg.glove_id](
+                    const manus_ros2_msgs::msg::ManusVibrationCommand::SharedPtr p_Msg) {
+                    if (!p_Msg || p_Msg->intensities.size() != 5) {
+                        ClientLog::error(
+                            "Ignoring vibration command for glove {}: expected 5 intensities.",
+                            t_GloveId);
+                        return;
+                    }
+
+                    float t_Intensities[5] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+                    for (size_t t_Index = 0; t_Index < 5; ++t_Index) {
+                        t_Intensities[t_Index] = std::clamp(
+                            p_Msg->intensities[t_Index], 0.0f, 1.0f);
+                    }
+
+                    std::lock_guard<std::mutex> t_Lock(m_VibrationMutex);
+                    const SDKReturnCode t_Result = CoreSdk_VibrateFingersForGlove(
+                        t_GloveId, t_Intensities);
+                    if (t_Result != SDKReturnCode::SDKReturnCode_Success) {
+                        ClientLog::error(
+                            "Failed to vibrate MANUS glove {}: SDK error {}",
+                            t_GloveId,
+                            static_cast<int>(t_Result));
+                    }
+                });
+            m_VibrationSubscribers.emplace(t_Msg.glove_id, t_VibrationSubscriber);
+            ClientLog::print(
+                "Subscribed to MANUS vibration topic {} for glove ID {}",
+                t_VibrationTopic,
+                t_Msg.glove_id);
         }
         
         

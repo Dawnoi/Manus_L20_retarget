@@ -64,6 +64,26 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
   debug_thumb_command:=false
 ```
 
+Enable the optional L20 tactile to MANUS vibration path on hardware:
+
+```bash
+ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  enable_haptics:=true \
+  l20_can:=can0 \
+  tactile_rate_hz:=10.0 \
+  tactile_read_mode:=force \
+  debug_thumb_command:=false
+```
+
+The motion driver and tactile reader both use the L20 protocol. The tactile
+reader queries the L20 `0x20` through `0x23` force frames, while the MANUS
+publisher forwards the mapped five-finger intensities through
+`CoreSdk_VibrateFingersForGlove`.
+For a CAN-free smoke test, run `manus_l20_haptics.launch.py` with `mock:=true`.
+
 By default both hardware drivers use `l20_can` (usually `can0`). For separate
 interfaces, add `l20_left_can:=can0 l20_right_can:=can1`.
 
@@ -82,6 +102,9 @@ The two launch commands share:
 Hardware additionally uses the local `l20_driver`, `vendor/l20_sdk`,
 `l20_sdk_command_adapter.py`, and `l20_sdk_layout.py`. MuJoCo does not use CAN,
 the hardware driver, or the SDK adapter.
+
+Hardware haptics additionally uses `manus_l20_haptics_msgs` and
+`manus_l20_haptics`; it is disabled unless `enable_haptics:=true` is passed.
 
 MANUS `.mcal` files are loaded by both launches. Generate them with the
 optional calibration tool:

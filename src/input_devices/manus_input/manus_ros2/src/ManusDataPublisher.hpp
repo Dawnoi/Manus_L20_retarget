@@ -13,6 +13,7 @@
 #include "rclcpp/rclcpp.hpp"
 #include "manus_ros2_msgs/msg/manus_glove.hpp"
 #include "manus_ros2_msgs/msg/manus_raw_node.hpp"
+#include "manus_ros2_msgs/msg/manus_vibration_command.hpp"
 #include "std_msgs/msg/string.hpp"
 
 /// @brief The type of connection to core.
@@ -142,6 +143,11 @@ protected:
     HandMotion m_HandMotion = HandMotion::HandMotion_None;
     
     std::map<uint32_t, rclcpp::Publisher<manus_ros2_msgs::msg::ManusGlove>::SharedPtr> m_GlovePublisher;
+
+    // Each dynamically assigned MANUS topic gets a matching vibration input.
+    // The callback captures the real SDK glove ID, not the topic index.
+    std::map<uint32_t, rclcpp::Subscription<manus_ros2_msgs::msg::ManusVibrationCommand>::SharedPtr> m_VibrationSubscribers;
+    std::mutex m_VibrationMutex;
     
     std::mutex m_RawSkeletonMutex;
     std::map<uint32_t, ClientRawSkeleton> m_GloveDataMap;
