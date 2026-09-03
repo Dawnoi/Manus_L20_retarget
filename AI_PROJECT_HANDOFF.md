@@ -884,11 +884,12 @@ manus_l20_haptics
   -> haptic_feedback_node: 法向力归一化、阈值、attack/release 低通、五指映射
 ```
 
-触觉查询使用 `hand_joint=L20`，和实际运动 driver 使用同一 L20 SDK 协议。标量
-压力模式查询 `0x20` 至 `0x23`；L20 SDK 的查询函数通过更新内部缓存返回数据，
-触觉源会兼容读取这些缓存。`read_mode=auto` 仅在 SDK 报告矩阵传感器时选择矩阵
-查询，否则使用标量压力查询。默认轮询频率为 10 Hz，避免和 60 Hz 运动命令争用
-CAN 访问过多。`normal_force` 默认按 100.0 满幅归一化，具体参数在
+触觉查询使用 `hand_joint=L20`，和实际运动 driver 使用同一 L20 SDK 协议。`read_mode=auto`
+会根据 SDK 的触觉类型选择矩阵或标量压力协议；矩阵传感器下每根手指的矩阵取最大
+有效单元作为接触力。矩阵查询默认 20 Hz、单次请求间隔 5 ms，以降低触觉延迟；若
+现场出现 CAN 争用或运动控制抖动，再把 `tactile_rate_hz` 调低。`normal_force` 默认
+按 100.0 满幅归一化，触觉映射使用零阈值、接触强度下限 0.10、线性强度、立即上升和
+立即释放，具体参数在
 `src/manus-l20-haptics/config/` 中调整。
 
 MANUS 发布器的公共 topic 编号固定为右手 `manus_glove_0`、左手

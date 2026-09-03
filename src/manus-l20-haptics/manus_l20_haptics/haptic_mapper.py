@@ -24,9 +24,10 @@ def _five(values: Iterable[float] | None, *, default: float = 0.0) -> list[float
 class HapticMappingConfig:
     normal_force_full_scale: float = 100.0
     approach_full_scale: float = 200.0
-    attack_alpha: float = 0.35
-    release_alpha: float = 0.10
-    contact_threshold: float = 0.05
+    attack_alpha: float = 1.0
+    release_alpha: float = 1.0
+    contact_threshold: float = 0.0
+    contact_min_intensity: float = 0.10
     use_approach: bool = False
     max_intensity: float = 1.0
     invert_fingers: bool = False
@@ -54,6 +55,9 @@ class HapticMapper:
         approach_full = max(float(cfg.approach_full_scale), 1e-6)
         max_intensity = clamp(float(cfg.max_intensity))
         threshold = clamp(float(cfg.contact_threshold), 0.0, max_intensity)
+        contact_min_intensity = clamp(
+            float(cfg.contact_min_intensity), 0.0, max_intensity
+        )
         attack = clamp(float(cfg.attack_alpha))
         release = clamp(float(cfg.release_alpha))
 
@@ -67,7 +71,11 @@ class HapticMapper:
             if cfg.use_approach:
                 raw = max(raw, max(0.0, approach_value) / approach_full)
             raw = clamp(raw, 0.0, max_intensity)
-            targets.append(0.0 if raw < threshold else raw)
+            targets.append(
+                0.0
+                if raw <= 0.0 or raw < threshold
+                else max(raw, contact_min_intensity)
+            )
 
         output: list[float] = []
         for index, target in enumerate(targets):

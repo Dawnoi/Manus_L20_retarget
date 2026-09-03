@@ -20,9 +20,10 @@ class HapticFeedbackNode(Node):
         self.declare_parameter("vib_topic", "")
         self.declare_parameter("normal_force_full_scale", 100.0)
         self.declare_parameter("approach_full_scale", 200.0)
-        self.declare_parameter("attack_alpha", 0.35)
-        self.declare_parameter("release_alpha", 0.10)
-        self.declare_parameter("contact_threshold", 0.05)
+        self.declare_parameter("attack_alpha", 1.0)
+        self.declare_parameter("release_alpha", 1.0)
+        self.declare_parameter("contact_threshold", 0.0)
+        self.declare_parameter("contact_min_intensity", 0.10)
         self.declare_parameter("use_approach", False)
         self.declare_parameter("max_intensity", 1.0)
         self.declare_parameter("invert_fingers", False)
@@ -42,6 +43,9 @@ class HapticFeedbackNode(Node):
                 attack_alpha=float(self.get_parameter("attack_alpha").value),
                 release_alpha=float(self.get_parameter("release_alpha").value),
                 contact_threshold=float(self.get_parameter("contact_threshold").value),
+                contact_min_intensity=float(
+                    self.get_parameter("contact_min_intensity").value
+                ),
                 use_approach=bool(self.get_parameter("use_approach").value),
                 max_intensity=float(self.get_parameter("max_intensity").value),
                 invert_fingers=bool(self.get_parameter("invert_fingers").value),

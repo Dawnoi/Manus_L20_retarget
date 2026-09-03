@@ -6,9 +6,9 @@ manus_l20_tactile_source:
     hand_side: "left"
     can: "can0"
     sdk_root: ""
-    poll_rate_hz: 10.0
+    poll_rate_hz: 20.0
     force_topic: "/manus_l20_haptics/force"
     warn_poll_ms: 80.0
     read_mode: "auto"            # auto | force | matrix | touch
     matrix_reduce: "max"
-    matrix_sleep_sec: 0.009
+    matrix_sleep_sec: 0.005

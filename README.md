@@ -73,15 +73,20 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
   enable_l20_hardware:=true \
   enable_haptics:=true \
   l20_can:=can0 \
-  tactile_rate_hz:=10.0 \
-  tactile_read_mode:=force \
+  tactile_rate_hz:=20.0 \
+  tactile_read_mode:=auto \
   debug_thumb_command:=false
 ```
 
-The motion driver and tactile reader both use the L20 protocol. The tactile
-reader queries the L20 `0x20` through `0x23` force frames, while the MANUS
-publisher forwards the mapped five-finger intensities through
-`CoreSdk_VibrateFingersForGlove`.
+The motion driver and tactile reader both use the L20 protocol. With
+`tactile_read_mode:=auto`, the reader selects the matrix protocol reported by
+the L20 sensor and reduces each fingertip matrix to its maximum active cell.
+The MANUS publisher forwards the mapped five-finger intensities through
+`CoreSdk_VibrateFingersForGlove`. Positive contact force is mapped linearly to
+vibration intensity, with a default minimum contact intensity of `0.10`; zero
+force stops vibration on the next tactile frame. The force scale and minimum
+can be adjusted with `haptic_normal_force_full_scale` and
+`haptic_contact_min_intensity`.
 For a CAN-free smoke test, run `manus_l20_haptics.launch.py` with `mock:=true`.
 
 By default both hardware drivers use `l20_can` (usually `can0`). For separate
