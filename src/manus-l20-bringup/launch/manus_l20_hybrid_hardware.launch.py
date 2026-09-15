@@ -13,14 +13,10 @@ def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("manus_l20_controller")
     l20_description_share = FindPackageShare("l20_description")
     haptics_share = FindPackageShare("manus_l20_haptics")
-    project_root = EnvironmentVariable(
-        "MANUS_L20_ROOT", default_value="/home/huangzizhe/work/manus-l20-teleop"
-    )
+    manus_package_share = FindPackageShare("manus_ros2")
     manus_calibration_root = EnvironmentVariable(
         "MANUS_CALIBRATION_DIR",
-        default_value=PathJoinSubstitution(
-            [project_root, "src", "input_devices", "manus_input", "manus_ros2", "calibration"]
-        ),
+        default_value=PathJoinSubstitution([manus_package_share, "calibration"]),
     )
     left_calibration_default = EnvironmentVariable(
         "MANUS_LEFT_CALIBRATION",
@@ -32,7 +28,7 @@ def generate_launch_description() -> LaunchDescription:
     local_right_urdf = PathJoinSubstitution(
         [l20_description_share, "urdf", "linkerhand_L20v10.1_right.urdf"]
     )
-    local_sdk_root = PathJoinSubstitution([project_root, "vendor", "l20_sdk"])
+    local_sdk_root = EnvironmentVariable("L20_SDK_ROOT", default_value="")
     # The driver receives the SDK layout directly.  This is the canonical
     # safe command with the control-layout thumb roll/yaw slots swapped.
     sdk_safe_command = [
@@ -109,6 +105,7 @@ def generate_launch_description() -> LaunchDescription:
                     "--control-rate", LaunchConfiguration("control_rate"),
                     "--command-limiter-enabled", LaunchConfiguration("command_limiter_enabled"),
                     "--debug-thumb-command", LaunchConfiguration("debug_thumb_command"),
+                    "--force-control-enabled", LaunchConfiguration("enable_force_control"),
                 ],
             ),
             Node(
@@ -204,6 +201,11 @@ def generate_launch_description() -> LaunchDescription:
         # Hardware stays opt-in even though this launch includes the driver.
         DeclareLaunchArgument("enable_l20_hardware", default_value="false"),
         DeclareLaunchArgument("enable_haptics", default_value="false"),
+        DeclareLaunchArgument(
+            "enable_force_control",
+            default_value="false",
+            description="Enable tactile per-finger force/admittance control.",
+        ),
         DeclareLaunchArgument("l20_can", default_value="can0"),
         DeclareLaunchArgument(
             "l20_left_can",
@@ -269,7 +271,7 @@ def generate_launch_description() -> LaunchDescription:
             choices=("l20_native_25",),
         ),
         DeclareLaunchArgument("debug_thumb_command", default_value="false"),
-        DeclareLaunchArgument("l20_sdk_root", default_value=EnvironmentVariable("L20_SDK_ROOT", default_value=local_sdk_root)),
+        DeclareLaunchArgument("l20_sdk_root", default_value=local_sdk_root),
         DeclareLaunchArgument("l20_left_urdf", default_value=EnvironmentVariable("L20_LEFT_URDF", default_value=local_left_urdf)),
         DeclareLaunchArgument("l20_right_urdf", default_value=EnvironmentVariable("L20_RIGHT_URDF", default_value=local_right_urdf)),
         DeclareLaunchArgument("left_calibration_path", default_value=left_calibration_default),
@@ -280,8 +282,8 @@ def generate_launch_description() -> LaunchDescription:
                 default_value=PathJoinSubstitution([manus_calibration_root, "Calibration_right.mcal"]),
             ),
         ),
-        DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages/cmeel.prefix")),
-        DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages")),
+        DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="")),
+        DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="")),
         Node(
             package="manus_ros2", executable="manus_data_publisher", name="manus_data_publisher",
             output="screen", emulate_tty=True,

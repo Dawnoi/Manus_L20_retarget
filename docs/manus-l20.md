@@ -17,16 +17,13 @@ MANUS raw_nodes
 ## 启动
 
 ```bash
-cd /home/huangzizhe/work/manus-l20-teleop
-source tools/setup_xr_env.sh
-colcon build --symlink-install
-source install/setup.bash
+./scripts/build.sh
 ```
 
 左手仿真：
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
+./scripts/run.sh sim \
   side:=left \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
@@ -35,7 +32,7 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
 右手仿真只需改为 `side:=right`。硬件启动：
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+./scripts/run.sh hardware \
   side:=left \
   manus_layout:=l20_native_25 \
   enable_l20_hardware:=true \
@@ -49,7 +46,7 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
 双手仿真和真机都使用同一个 launch 文件同时启动左右手节点。双手仿真：
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
+./scripts/run.sh sim \
   side:=both \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
@@ -58,7 +55,7 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
 双手真机：
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+./scripts/run.sh hardware \
   side:=both \
   manus_layout:=l20_native_25 \
   enable_l20_hardware:=true \

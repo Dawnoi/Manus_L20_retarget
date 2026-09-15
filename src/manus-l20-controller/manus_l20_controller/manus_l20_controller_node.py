@@ -17,6 +17,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.utilities import remove_ros_args
 from std_msgs.msg import Bool, Float32MultiArray, UInt8MultiArray
+from manus_l20_haptics_msgs.msg import FingerForce
 
 from .common import get_default_qos, get_package_config_path
 from .l20_geometry import L20RetargetGeometry
@@ -27,6 +28,7 @@ from .manus_landmarks import (
     manus_raw_nodes_to_l20_25,
     manus_raw_nodes_to_palm_frame_reference,
 )
+from .force_controller import ForceControlConfig, PerFingerAdmittance
 
 
 DEFAULT_CONTROL_RATE_HZ = 60.0
@@ -51,6 +53,8 @@ class ManusL20ControllerNode(Node):
         estop_topic: str,
         command_limiter_enabled: bool = True,
         debug_thumb_command: bool = False,
+        force_control_enabled: bool = False,
+        force_topic: str = "",
     ) -> None:
         super().__init__(f"manus_l20_controller_{side}")
         if side not in ("left", "right"):
@@ -77,6 +81,11 @@ class ManusL20ControllerNode(Node):
             side,
         )
         self._geometry = L20RetargetGeometry.from_retargeter(self._retargeter)
+        force_config = ForceControlConfig.from_mapping(
+            self._retargeter.config.get("retarget", {}).get("force_control", {})
+        )
+        force_config.enabled = bool(force_control_enabled)
+        self._force_controller = PerFingerAdmittance(force_config)
         self._mapper = L20CommandMapper.from_yaml(command_config)
         self._joint_qpos_indices = self._retargeter.optimizer.robot.qpos_indices_by_joint_name(
             self._mapper.required_joint_names()
@@ -100,6 +109,7 @@ class ManusL20ControllerNode(Node):
         self._watchdog_active = False
         self._last_error_log_time = 0.0
         self._reported_landmark_contract = False
+        self._force_topic = force_topic or f"/manus_l20_haptics/{side}/force"
 
         qos = get_default_qos()
         self._command_pub = self.create_publisher(UInt8MultiArray, command_topic, qos)
@@ -107,6 +117,7 @@ class ManusL20ControllerNode(Node):
         self.create_subscription(ManusGlove, "/manus_glove_0", self._on_manus, qos)
         self.create_subscription(ManusGlove, "/manus_glove_1", self._on_manus, qos)
         self.create_subscription(Bool, estop_topic, self._on_estop, qos)
+        self.create_subscription(FingerForce, self._force_topic, self._on_force, 10)
         self.create_timer(1.0 / control_rate_hz, self._on_timer)
 
         self.get_logger().info(
@@ -115,8 +126,13 @@ class ManusL20ControllerNode(Node):
             f"rate={control_rate_hz:.1f}Hz, "
             f"command_limiter={'enabled' if self._command_limiter_enabled else 'disabled'}, "
             f"keypoint_layout={self._retargeter.optimizer.keypoint_layout}, "
-            f"retarget_config={retarget_config}, command_config={command_config}"
+            f"retarget_config={retarget_config}, command_config={command_config}, "
+            f"force_control={'enabled' if force_config.enabled else 'disabled'}, "
+            f"force_topic={self._force_topic}"
         )
+
+    def _on_force(self, msg: FingerForce) -> None:
+        self._force_controller.update_force(msg.normal_force, bool(msg.valid))
 
     def _on_manus(self, msg) -> None:
         if str(msg.side).lower() != self._side:
@@ -153,6 +169,7 @@ class ManusL20ControllerNode(Node):
         self._estop = bool(msg.data)
         if self._estop:
             self._retargeter.reset_filter()
+            self._force_controller.reset()
             self._last_fused_qpos = None
             self.get_logger().warn("L20 software estop active; moving toward configured safe command")
         else:
@@ -178,9 +195,11 @@ class ManusL20ControllerNode(Node):
                     frame_keypoints=frame_keypoints,
                 )
                 target_keypoints = self._geometry.native_25_target_keypoints(native_transformed)
+                target_keypoints = self._force_controller.step(target_keypoints)
                 qpos = self._retargeter.optimizer.solve_native25(
                     target_keypoints,
                     last_qpos=self._last_fused_qpos,
+                    dynamic_position_weight=self._force_controller.config.position_weight,
                 )
                 qpos = self._retargeter.lp_filter.next(qpos)
                 command = self._mapper.command_from_qpos(qpos, self._joint_qpos_indices)
@@ -302,6 +321,8 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     parser.add_argument("--watchdog-timeout", type=float, default=DEFAULT_WATCHDOG_TIMEOUT_SEC)
     parser.add_argument("--command-limiter-enabled", default="true")
     parser.add_argument("--debug-thumb-command", default="false")
+    parser.add_argument("--force-control-enabled", default="false")
+    parser.add_argument("--force-topic", default="")
     return parser.parse_args(argv)
 
 
@@ -341,6 +362,8 @@ def main(argv: Optional[list[str]] = None) -> None:
             args.command_limiter_enabled, "--command-limiter-enabled"
         ),
         debug_thumb_command=_parse_bool(args.debug_thumb_command, "--debug-thumb-command"),
+        force_control_enabled=_parse_bool(args.force_control_enabled, "--force-control-enabled"),
+        force_topic=args.force_topic,
     )
     try:
         rclpy.spin(node)

@@ -417,6 +417,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         self,
         native_keypoints: np.ndarray,
         last_qpos: Optional[np.ndarray] = None,
+        dynamic_position_weight: float = 0.0,
     ) -> np.ndarray:
         """Solve the canonical L20 25-point target with one NLopt problem.
 
@@ -436,7 +437,9 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
 
         reg_qpos = self._get_reg_qpos(last_qpos)
         init_qpos = self._get_init_qpos(last_qpos)
-        objective_fn = self._get_native25_objective(values * M_TO_CM, reg_qpos)
+        objective_fn = self._get_native25_objective(
+            values * M_TO_CM, reg_qpos, dynamic_position_weight
+        )
         result = self._run_optimization(objective_fn, init_qpos)
 
         if self._enable_timing:
@@ -494,6 +497,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         qpos: np.ndarray,
         target_keypoints_cm: np.ndarray,
         last_qpos: Optional[np.ndarray],
+        dynamic_position_weight: float = 0.0,
     ) -> tuple[float, np.ndarray]:
         """Evaluate the unified thumb and long-finger 25-point objective."""
         values = np.asarray(qpos, dtype=np.float64)
@@ -509,6 +513,7 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         total_loss = 0.0
         total_grad = np.zeros(self.num_joints, dtype=np.float64)
         target = np.asarray(target_keypoints_cm, dtype=np.float64)
+        dynamic_position_weight = max(0.0, float(dynamic_position_weight))
         long_slots = (
             (5, 6, 7, 8, 9),
             (10, 11, 12, 13, 14),
@@ -571,6 +576,20 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                         total_grad += coefficient * (
                             (difference / distance) @ jacobian
                         )
+            if dynamic_position_weight > 0.0:
+                for slot, link_index in zip((2, 3, 4), thumb_link_indices[1:]):
+                    difference = positions[link_index] - target[slot]
+                    distance = float(np.linalg.norm(difference))
+                    total_loss += dynamic_position_weight * huber_loss_np(
+                        distance, self.huber_delta
+                    ) / 3.0
+                    if distance > 1e-8:
+                        coefficient = dynamic_position_weight * huber_loss_grad_np(
+                            distance, self.huber_delta
+                        ) / 3.0
+                        total_grad += coefficient * (
+                            (difference / distance) @ jacobians[link_index]
+                        )
 
         active_long_fingers = int(np.count_nonzero(self._active_finger_mask[1:]))
         active_long_weight = float(
@@ -595,6 +614,20 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
                 self.native_distal_indices[finger_offset],
                 self.task_indices[finger_offset],
             )
+            if dynamic_position_weight > 0.0:
+                for slot, link_index in zip(slots[1:], link_indices[1:]):
+                    difference = positions[link_index] - target[slot]
+                    distance = float(np.linalg.norm(difference))
+                    total_loss += dynamic_position_weight * huber_loss_np(
+                        distance, self.huber_delta
+                    ) / 4.0
+                    if distance > 1e-8:
+                        coefficient = dynamic_position_weight * huber_loss_grad_np(
+                            distance, self.huber_delta
+                        ) / 4.0
+                        total_grad += coefficient * (
+                            (difference / distance) @ jacobians[link_index]
+                        )
             if (
                 self.w_long_finger_target_offset > 0.0
                 and np.any(np.abs(self.long_finger_target_offset_m[finger_offset - 1]) > 1e-12)
@@ -710,12 +743,15 @@ class AdaptiveOptimizerAnalytical(BaseOptimizer):
         self,
         target_keypoints_cm: np.ndarray,
         last_qpos: Optional[np.ndarray],
+        dynamic_position_weight: float = 0.0,
     ):
         target = np.asarray(target_keypoints_cm, dtype=np.float64)
         previous = None if last_qpos is None else np.asarray(last_qpos, dtype=np.float64)
 
         def objective(x, grad_out):
-            loss, gradient = self._native25_loss_and_grad(x, target, previous)
+            loss, gradient = self._native25_loss_and_grad(
+                x, target, previous, dynamic_position_weight
+            )
             if grad_out.size > 0:
                 grad_out[:] = gradient
             if self._enable_timing:

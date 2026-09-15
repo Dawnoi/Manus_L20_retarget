@@ -11,7 +11,7 @@ scalar force queries.
 For a tactile-only smoke test:
 
 ```bash
-ros2 launch manus_l20_haptics manus_l20_haptics.launch.py \\
+./scripts/run.sh haptics \
   hand_side:=left can:=can0 glove_id:=1
 ```
 

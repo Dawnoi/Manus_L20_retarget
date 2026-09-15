@@ -13,17 +13,27 @@ own calibration, retargeting YAML, command YAML, URDF and ROS topics.
 
 ## Quick Start
 
+Run the commands from the repository root. Machine-specific paths are optional;
+copy `.env.example` only when the default asset locations do not apply:
+
 ```bash
-cd /home/huangzizhe/work/manus-l20-teleop
-source tools/setup_xr_env.sh
-colcon build --symlink-install
-source install/setup.bash
+test -f .env || cp .env.example .env
+```
+
+Check the simulation prerequisites before building:
+
+```bash
+./scripts/doctor.sh sim
+```
+
+```bash
+./scripts/build.sh
 ```
 
 Left-hand MuJoCo:
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
+./scripts/run.sh sim \
   side:=left \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
@@ -32,7 +42,7 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
 Left-hand hardware:
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+./scripts/run.sh hardware \
   side:=left \
   manus_layout:=l20_native_25 \
   enable_l20_hardware:=true \
@@ -47,7 +57,7 @@ verify the dry-run output with the hand fixed and the e-stop available.
 Both-hand MuJoCo:
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
+./scripts/run.sh sim \
   side:=both \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
@@ -56,7 +66,7 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
 Both-hand hardware:
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+./scripts/run.sh hardware \
   side:=both \
   manus_layout:=l20_native_25 \
   enable_l20_hardware:=true \
@@ -67,7 +77,7 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
 Enable the optional L20 tactile to MANUS vibration path on hardware:
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+./scripts/run.sh hardware \
   side:=left \
   manus_layout:=l20_native_25 \
   enable_l20_hardware:=true \
@@ -110,6 +120,27 @@ the hardware driver, or the SDK adapter.
 
 Hardware haptics additionally uses `manus_l20_haptics_msgs` and
 `manus_l20_haptics`; it is disabled unless `enable_haptics:=true` is passed.
+
+Enable optional per-finger force/admittance control together with tactile input:
+
+```bash
+./scripts/run.sh hardware \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  enable_haptics:=true \
+  enable_force_control:=true \
+  l20_can:=can0 \
+  tactile_read_mode:=auto \
+  debug_thumb_command:=false
+```
+
+Force control is off by default. When enabled, each finger uses its own
+`normal_force` feedback: force below `target_force` closes the finger, force
+above it opens the finger to yield, and `max_force` adds a bounded emergency
+yield. The controller moves only downstream Native-25 targets; MCP/CMC roots
+remain fixed. Configure targets, gains, velocity limits, timeout and maximum
+offset under `retarget.force_control` in the side-specific retarget YAML.
 
 MANUS `.mcal` files are loaded by both launches. Generate them with the
 optional calibration tool:
@@ -155,3 +186,7 @@ tools/                                      environment and MANUS calibration UI
 The old alternate glove, hand, PICO, SteamVR, Tianji, camera and Docker
 teleoperation paths are outside this workspace's supported L20 runtime and are
 not required by the commands above.
+
+For external SDK, URDF, CAN, and calibration requirements, see
+`docs/external-dependencies.md`. For machine-specific configuration, see
+`docs/configuration.md`.

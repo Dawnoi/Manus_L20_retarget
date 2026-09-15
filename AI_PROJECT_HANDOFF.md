@@ -1,227 +1,241 @@
-# manus-l20-teleop 项目交接说明
+# MANUS -> LinkerHand L20 项目交接文档
 
-这是一份面向其他 AI 的当前项目交接文档。分析或修改项目时，应以当前源码、当前左右手 YAML 和两个 active launch 文件为准；旧 README、旧 layout 描述以及 `temp/`、`third_party/` 下的参考副本不能覆盖本文的当前运行约定。
+本文面向后续开发者和 AI，描述当前仓库的真实运行链路、算法、配置、安全边界、外部依赖和已知问题。分析或修改项目时，应以当前源码、左右手 YAML 和 active launch 为最终依据；历史对话、旧仓库副本和参考目录不能覆盖当前实现。
 
-## 1. 项目目标和当前状态
+## 1. 当前状态
 
-项目把 MANUS 手套的原始 ROS2 骨架转换为 LinkerHand L20 的关节控制命令，支持 MuJoCo 仿真和真实 L20 CAN 控制：
+项目实现基于 ROS 2 Humble 的 MANUS Metagloves Pro Haptic 到 LinkerHand L20 双手遥操作，并包含可选的反向触觉反馈和实验性位置导纳控制。
 
-```text
-MANUS SDK
-  -> manus_ros2 / manus_ros2_msgs
-  -> MANUS semantic raw_nodes
-  -> canonical l20_native_25 skeleton
-  -> MANUS-L20 坐标变换
-  -> L20 固定长度 target 重建
-  -> AdaptiveOptimizerAnalytical
-  -> L20 independent qpos
-  -> LP filter
-  -> L20 canonical uint8[20]
-  -> MuJoCo 或 SDK layout adapter / CAN
-```
-
-当前工作区：
-
-```text
-/home/huangzizhe/work/manus-l20-teleop
-```
-
-写本文时的 Git 状态：
-
-```text
-branch: refactor/l20-only-cleanup
-HEAD:   e32d9ef5fb223bc208f254e8edc714c44ff83cd2
-```
-
-当前工作区有本次触觉模块的未提交实现，以及用户对左手 command YAML 的未提交调参。
-接手时必须先执行 `git status`，不要覆盖或回滚已有修改。
-
-当前运行时只支持一个布局：
+当前唯一支持的关键点布局是：
 
 ```text
 l20_native_25
 ```
 
-左右手共用同一套代码，通过 `side:=left` 或 `side:=right` 选择单手，通过
-`side:=both` 同时启动左右两套控制链。每一侧使用对应的 MANUS 标定、retarget
-YAML、command YAML 和 L20 URDF。
+支持的运行模式：
 
-## 2. 两条正式运行入口
+```text
+单手 MuJoCo: side:=left 或 side:=right
+双手 MuJoCo: side:=both
+单手真机:   side:=left 或 side:=right
+双手真机:   side:=both
+触觉反馈:   enable_haptics:=true
+位置导纳:   enable_force_control:=true（实验性，默认关闭）
+```
 
-### 2.1 左手 MuJoCo 仿真
+完整主链路：
+
+```text
+MANUS SDK / .mcal
+  -> manus_data_publisher
+  -> ManusGlove.raw_nodes
+  -> MANUS 语义节点解析
+  -> canonical l20_native_25
+  -> 掌心坐标系变换
+  -> L20 固定骨长 target 重建
+  -> Pinocchio FK/Jacobian
+  -> NLopt 解析梯度 IK
+  -> 独立 qpos 低通滤波
+  -> canonical uint8[20] command
+  -> MuJoCo 或 SDK slot adapter / L20 CAN
+```
+
+反向触觉链路：
+
+```text
+L20 触觉传感器
+  -> tactile_source_node
+  -> FingerForce
+  -> haptic_feedback_node
+  -> ManusVibrationCommand
+  -> manus_data_publisher
+  -> MANUS 五指振动马达
+```
+
+接手前必须先检查已有修改：
 
 ```bash
-cd /home/huangzizhe/work/manus-l20-teleop
-source tools/setup_xr_env.sh
-colcon build --symlink-install
-source install/setup.bash
-
-ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
-  side:=left \
-  manus_layout:=l20_native_25 \
-  thumb_sim_mode:=angles
+git status --short
+git log -5 --oneline
 ```
 
-### 2.2 左手真机
+当前仓库可能处于未提交状态。不得回滚或覆盖不属于当前任务的修改。
 
-建议先用 `enable_l20_hardware:=false` 做 dry-run，确认输入骨架、命令方向和安全姿态，再打开 CAN：
+## 2. 项目解决的核心问题
+
+### 2.1 异构骨架语义
+
+MANUS 输出的是人体手部节点，L20 使用机械连杆和有限独立关节。两者节点名称、自由度、坐标系、骨段长度和关节耦合都不同。本项目先把 MANUS 原始节点转换成唯一的 25 点语义契约，再进入运动学层，避免下游代码依赖 MANUS raw node ID 或节点到达顺序。
+
+### 2.2 坐标系和掌心注册
+
+MANUS 数据不能直接当作 L20 坐标。项目先进行固定轴变换，再利用 wrist、index MCP、middle MCP 建立稳定的掌心参考系，并应用左右手各自的旋转和掌宽参数。四根长手指还会用 wrist 与四个 MCP 对 L20 中性掌面做统一的 proper similarity registration，使四指共享同一个掌面变换。
+
+### 2.3 人手骨长与机械手骨长不同
+
+项目保留 MANUS 每一段的方向，但不把 MANUS 实际段长直接交给机械手：
+
+```text
+target 下一点 = target 当前点 + MANUS 段方向单位向量 * L20 URDF 段长
+```
+
+因此 target 具有 MANUS 的姿态趋势和 L20 的机械尺寸，不会要求 L20 伸缩到不存在的骨长。
+
+### 2.4 受限非线性 IK
+
+L20 不是简单逐关节角复制。项目通过 Pinocchio 从 URDF 计算正向运动学和 Jacobian，再由 NLopt 在关节限位内求解目标方向和位置损失。上一帧解作为 warm start，mimic 关节保留在模型中，使优化模型与真实机械耦合一致。
+
+### 2.5 连续控制和硬件命令差异
+
+优化器输出弧度 qpos，L20 真机接收 20-byte 命令。项目提供独立关节到 byte 的量程、方向和 multiplier 映射，并在真机边界处理 canonical slot 与厂商 SDK slot 的差异。
+
+### 2.6 实时性与失联保护
+
+控制器只保留最新 MANUS 帧，在固定频率定时器中求解，避免排队处理过期数据。输入超时后 watchdog 向配置的安全命令收敛；软件急停可立即切换到同一安全流程。二者都不是硬件断电或 STO 的替代品。
+
+## 3. 重要名词
+
+- `FK`：Forward Kinematics，正向运动学。给定关节角，计算每个连杆的位置和姿态。
+- `IK`：Inverse Kinematics，逆运动学。给定目标位置或方向，反求关节角。
+- `Jacobian`：描述关节微小变化如何引起末端位置变化的矩阵，用于计算损失对关节变量的解析梯度。
+- `NLopt`：非线性数值优化库。当前使用 `LD_SLSQP`，即带梯度的序列二次规划算法。
+- `qpos`：Pinocchio 模型中的独立广义位置，本项目主要表示独立关节角，单位为弧度。
+- `mimic joint`：由另一个关节按 URDF 关系驱动的从属关节，不增加独立命令自由度。
+- `warm start`：以上一帧结果作为本帧优化初值，提高连续性和求解速度。
+- `Huber loss`：小误差使用平方损失、大误差近似线性，降低异常 target 对求解的拉扯。
+- `LP filter`：一阶低通滤波，用于平滑 qpos。alpha 越小越平滑，但延迟越大。
+- `watchdog`：监视 MANUS 新数据是否持续到达的超时机制。
+- `admittance control`：把测得的外力转换成位置或速度修正。本项目实现的是 target 位置偏置形式，不是电机电流或真实力矩闭环。
+
+## 4. 仓库结构
+
+```text
+src/
+├── input_devices/manus_input/
+│   ├── manus_ros2/                 MANUS SDK C++ publisher、标定和振动下发
+│   └── manus_ros2_msgs/            MANUS ROS 消息定义
+├── manus-l20-controller/
+│   ├── config/                     左右手 retarget 和 command YAML
+│   ├── manus_l20_controller/
+│   │   ├── manus_landmarks.py      raw_nodes -> canonical 25 点
+│   │   ├── l20_geometry.py         L20 固定骨长 target
+│   │   ├── manus_l20_controller_node.py  真机控制循环
+│   │   ├── manus_l20_mujoco_sim.py       MuJoCo 控制和可视化
+│   │   ├── l20_command_mapper.py   qpos <-> canonical uint8[20]
+│   │   ├── l20_sdk_layout.py       canonical -> SDK slot
+│   │   ├── l20_sdk_command_adapter.py    ROS command adapter
+│   │   └── force_controller.py     实验性逐指位置导纳
+│   └── test/                       controller 单元测试
+├── manus-l20-retargeting/
+│   └── manus_l20_retargeting/
+│       ├── retarget.py             坐标变换、optimizer 分区、LP filter
+│       ├── robot.py                Pinocchio URDF/FK/Jacobian/mimic 封装
+│       └── opt/
+│           ├── base.py             NLopt 公共入口
+│           ├── adaptive_analytical.py 当前 analytical IK
+│           └── vector.py           未被 active YAML 选用的实验接口
+├── manus-l20-haptics-msgs/         FingerForce 消息
+├── manus-l20-haptics/              触觉采集和振动映射
+├── manus-l20-bringup/              仿真、真机 launch
+├── l20_description/                L20 URDF 和 meshes
+└── l20_driver/                     L20 ROS/CAN driver
+
+scripts/
+├── doctor.sh                       只读环境诊断
+├── build.sh                        colcon 构建
+├── test.sh                         Python 测试入口
+└── run.sh                          sim/hardware/haptics 统一启动入口
+
+tools/
+├── setup_xr_env.sh                 ROS、Conda 和本地资产环境
+└── run_calibration_ui.sh           MANUS 标定 UI
+```
+
+## 5. 环境和外部依赖
+
+项目沿用已有 Conda `xr` + ROS 2 Humble 环境，不迁移到 `uv`。机器差异通过根目录 `.env` 配置，模板是 `.env.example`。
+
+主要软件依赖：
+
+```text
+ROS 2 Humble
+Python 3.10
+NumPy / SciPy / PyYAML
+Pinocchio
+NLopt
+MuJoCo
+MANUS SDK
+LinkerHand L20 SDK
+SocketCAN
+```
+
+以下通常不完整保存在 Git 中，换机器或重新 clone 后必须单独准备：
+
+```text
+vendor/l20_sdk/
+src/l20_driver/
+src/l20_description/urdf/*.urdf
+src/l20_description/meshes/
+MANUS SDK 二进制及授权
+左右手 .mcal 标定文件
+CAN 设备、权限和 bitrate
+```
+
+先复制配置模板，再填写无法自动推导的本机差异：
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
-  side:=left \
-  manus_layout:=l20_native_25 \
-  enable_l20_hardware:=true \
-  l20_can:=can0 \
-  debug_thumb_command:=false
+test -f .env || cp .env.example .env
 ```
 
-当前硬件 limiter 默认开启。如果要进行用户已经验证过的无 slew 限幅测试，可以显式添加：
+诊断命令：
 
 ```bash
-command_limiter_enabled:=false
+./scripts/doctor.sh sim
+./scripts/doctor.sh hardware can0
+./scripts/doctor.sh haptics
 ```
 
-这只关闭控制器的命令边界和每周期最大变化过滤，不会关闭 MANUS watchdog、软件急停，也不改变 L20 SDK adapter。真机测试必须保留物理急停。
+注意：`doctor.sh` 会检查 `install/setup.bash`，所以全新 checkout 在第一次构建前会报告“工作区尚未构建”。它是诊断器，不是安装器，也不会自动配置 CAN。
 
-### 2.3 右手
+## 6. MANUS 输入和 `.mcal`
 
-右手命令只需要把上面两条命令中的 `side:=left` 改为 `side:=right`。右手使用：
+MANUS publisher 发布：
 
 ```text
-src/manus-l20-controller/config/retarget_manus_l20_right.yaml
-src/manus-l20-controller/config/l20_command_right.yaml
-src/l20_description/urdf/linkerhand_L20v10.1_right.urdf
-MANUS_RIGHT_CALIBRATION
+/manus_glove_0  固定表示 right
+/manus_glove_1  固定表示 left
 ```
 
-仿真和真机 launch 都已经把左右手节点放在条件分支里；单手模式只运行所选
-side 的控制器、adapter 和 driver，`side:=both` 会同时运行两侧节点。MANUS
-publisher 无论哪种模式都只启动一次，并发布两只手的消息。
+控制器同时订阅两个 topic，再根据 `ManusGlove.side` 过滤当前 side。不要根据手套发现顺序重新解释 topic。
 
-## 3. 两条命令的依赖筛选
-
-### 3.1 仿真和真机共同依赖
+消息中的 `raw_nodes` 通过以下字段解析：
 
 ```text
-src/input_devices/manus_input/manus_ros2
-src/input_devices/manus_input/manus_ros2_msgs
-MANUS SDK 动态库和 USB/设备权限
-对应左右手 .mcal 标定文件
-src/manus-l20-controller
-src/manus-l20-retargeting
-src/l20_description 的所选 side URDF
-src/manus_l20_bringup
+chain_type: Hand / Thumb / Index / Middle / Ring / Pinky
+joint_type: MCP / PIP / IP / DIP / TIP
+pose.position: 节点三维位置
 ```
 
-Python 运行时需要：
+解析器不使用 raw node ID。重复节点、缺失节点、非有限坐标或退化骨架会抛出 `ValueError`，当前帧被丢弃，不会使用补零数据继续控制。
+
+`.mcal` 的边界必须理解清楚：
 
 ```text
-Python 3.10, numpy, scipy, PyYAML, MuJoCo, NLopt, Pinocchio
+.mcal -> 由 MANUS SDK 加载 -> CoreSdk_SetGloveCalibration(...)
 ```
 
-ROS2 侧主要需要 ROS Humble、`rclpy`、`std_msgs`、`sensor_msgs`、`geometry_msgs`、`launch`、`launch_ros` 以及 MANUS 消息包。
+当前 Python retarget 层不解析 `.mcal`，也不会从 `.mcal` 自动提取操作者掌宽或每段骨长。`.mcal` 改善的是 MANUS SDK 输出的标定质量，不等于项目实现了“根据每位操作者骨长建立个体化 retarget 模型”。
 
-启用触觉时还需要当前工作区的 `manus_l20_haptics_msgs` 和
-`manus_l20_haptics`，以及 `vendor/l20_sdk` 中的 Python CAN 依赖。
-
-### 3.2 只有 MuJoCo 需要
-
-```text
-MuJoCo Python runtime
-L20 URDF
-L20 meshes
-manus_l20_mujoco_sim
-```
-
-MuJoCo 不需要 `l20_driver`、`vendor/l20_sdk` 的 CAN/SDK 发送过程、`l20_sdk_command_adapter` 或 CAN interface。
-
-### 3.3 只有真机需要
-
-```text
-src/l20_driver
-vendor/l20_sdk
-l20_sdk_command_adapter
-可用并正确配置的 can0
-```
-
-真机 launch 默认启动三个 side 条件节点；设置 `enable_haptics:=true` 后再启动两个触觉节点：
-
-```text
-manus_l20_controller -> /l20/{side}/command
-l20_sdk_command_adapter     -> /l20/{side}/sdk_command
-l20_driver/driver_node      -> L20 CAN
-manus_l20_tactile_source    -> L20 tactile CAN（可选）
-manus_l20_haptic_feedback   -> MANUS vibration command（可选）
-```
-
-`enable_l20_hardware:=false` 仍会启动 driver 节点，但 driver 处于 dry-run，不应实际驱动硬件。
-
-### 3.4 标定 UI 不是运动运行时
-
-标定文件由以下工具生成或更新：
+标定入口：
 
 ```bash
 source tools/setup_xr_env.sh
 ./tools/run_calibration_ui.sh
 ```
 
-标定 UI 不参与 MuJoCo 或真机运动 launch。启动运动前关闭 UI，并确认 launch 实际加载的是 `Calibration_left.mcal` 或 `Calibration_right.mcal`。`LeftMetaglovePro.mcal` 和 `RightMetaglovePro.mcal` 是包内参考文件，不应误当作当前 side 的运行标定文件。
+标定 UI 不参与正式运动 launch，运动启动前应关闭 UI。
 
-## 4. 目录结构和职责
-
-```text
-src/
-├── manus-l20-controller/manus_l20_controller/
-│   ├── manus_landmarks.py       MANUS raw_nodes -> 25 点语义骨架
-│   ├── l20_geometry.py          L20 固定骨段长度 target 重建
-│   ├── manus_l20_controller_node.py   真机/命令控制器
-│   ├── manus_l20_mujoco_sim.py  MuJoCo 控制器和可视化
-│   ├── l20_command_mapper.py    qpos -> canonical 20-byte command
-│   ├── l20_sdk_layout.py        canonical -> 安装 SDK layout
-│   └── l20_sdk_command_adapter.py ROS command adapter
-├── manus-l20-controller/config/           左右手 retarget/command YAML
-├── manus-l20-controller/test/             controller 单元测试
-├── manus-l20-retargeting/manus_l20_retargeting/
-│   ├── retarget.py              Retargeter 和 thumb/long partition
-│   ├── robot.py                 URDF、FK、Jacobian、mimic qpos
-│   ├── mediapipe.py             MANUS-L20 frame transform
-│   └── opt/
-│       ├── base.py              BaseOptimizer、NLopt、LPFilter
-│       ├── adaptive_analytical.py 当前 analytical IK
-│       └── vector.py             保留的 VectorOptimizer 实验接口
-├── input_devices/manus_input/
-│   ├── manus_ros2/              MANUS SDK C++ publisher
-│   └── manus_ros2_msgs/          ManusGlove/ManusRawNode/ManusVibrationCommand 消息
-├── manus-l20-haptics-msgs/                  FingerForce 消息
-├── manus-l20-haptics/                       L20 触觉读取和 MANUS 振动映射
-├── l20_description/             L20 URDF 和 meshes
-├── l20_driver/                  L20 CAN/SDK driver
-└── manus-l20-bringup/         两个 active launch 文件
-
-tools/
-├── setup_xr_env.sh              xr 环境和路径初始化
-├── run_calibration_ui.sh         MANUS 标定 UI 入口
-└── manus_calibration_*.py       标定工具
-```
-
-## 5. MANUS ROS 输入
-
-MANUS publisher 发布：
-
-```text
-/manus_glove_0
-/manus_glove_1
-```
-
-消息类型是 `manus_ros2_msgs/ManusGlove`。控制器订阅两个 topic，并用 `msg.side` 过滤当前左右手。`ManusGlove` 内含 `raw_nodes`，每个节点通过 `chain_type`、`joint_type` 和 `pose.position` 解释。
-
-`manus_landmarks.py` 不依赖 ROS，可以单独测试或处理录制数据。不能用 raw node id 作为稳定骨架契约；转换代码按 `chain_type` 识别 `Thumb/Index/Middle/Ring/Pinky`，按 `joint_type` 识别 `MCP/PIP/IP/DIP/TIP`。
-
-缺失、重复、非有限、退化的输入帧会抛出 `ValueError`，控制器丢弃该帧，不会用零点或旧的半骨架继续求解。
-
-## 6. 唯一的 l20_native_25 骨架
-
-当前 25 点输入契约是：
+## 7. 唯一的 Native-25 契约
 
 ```text
 0       wrist
@@ -234,16 +248,16 @@ ring:   15 MCP, 16 PIP, 17 IP, 18 DIP, 19 TIP
 pinky:  20 MCP, 21 PIP, 22 IP, 23 DIP, 24 TIP
 ```
 
-MANUS 的四个拇指 raw node 名称是 `MCP/PIP/DIP/TIP`，但本项目把它们按顺序解释为：
+MANUS 拇指原始命名只有四个节点，本项目按固定顺序解释为：
 
 ```text
-MANUS MCP -> canonical thumb CMC
-MANUS PIP -> canonical thumb MCP
-MANUS DIP -> canonical thumb IP
-MANUS TIP -> canonical thumb TIP
+MANUS Thumb MCP -> canonical CMC
+MANUS Thumb PIP -> canonical MCP
+MANUS Thumb DIP -> canonical IP
+MANUS Thumb TIP -> canonical TIP
 ```
 
-四指保留 MANUS 完整五点：
+四指保留五点：
 
 ```text
 MANUS MCP -> L20 metacarpals
@@ -253,666 +267,662 @@ MANUS DIP -> L20 distal
 MANUS TIP -> L20 tip
 ```
 
-L20 `distal` 是 URDF mimic 后的机械观测点，不是新的独立 qpos，也不会产生额外 CAN byte。
+L20 distal 可作为 FK 观测点，但 URDF mimic 关系意味着它不一定对应新的独立 qpos 或新的 CAN byte。
 
-## 7. 从 raw skeleton 到 target
+旧 `standard`、`l20_root_mcp`、`l20_cmc_mcp` layout 不是当前 active runtime。不要重新添加 layout 分支，除非需求明确改变唯一契约。
 
-真机控制器和 MuJoCo 控制器使用相同的核心顺序：
+## 8. 坐标变换与掌心注册
 
-```text
-raw_nodes
-  -> manus_raw_nodes_to_l20_25()
-  -> 以 wrist 为原点
-  -> manus_to_l20 坐标矩阵
-  -> Retargeter.transform_native_keypoints()
-  -> L20RetargetGeometry.native_25_target_keypoints()
-  -> optimizer.solve_native25()
-```
-
-默认 `manus_transform` 是 `manus_to_l20`，矩阵为 `diag(1, -1, 1)`。随后 `Retargeter` 根据 `frame_keypoints=[wrist,index MCP,middle MCP]` 构造 MANUS-L20 palm frame，再应用 YAML 中的 `mediapipe_rotation`、`palm_rotation_ccw_deg`、scale、掌宽/掌间距和每指旋转参数。
-
-`L20RetargetGeometry` 从当前 side 的 L20 URDF 做 neutral FK，提取 L20 实际段长和中性方向，然后用 MANUS 每段方向重建 target：
+控制器先把 25 点平移到 wrist 原点，再应用 `manus_to_l20` 固定变换：
 
 ```text
-方向：来自 MANUS
-长度：来自 L20 URDF
+diag(1, -1, 1)
 ```
 
-因此 MANUS 手指弯曲或伸缩不会改变 L20 target 的机械骨段长度。四指在构造前会使用 wrist + 四个 MCP 做一个统一的刚体相似变换，把 MANUS palm 放到 L20 palm frame；之后每条链仍用 L20 固定段长。
+`Retargeter.transform_native_keypoints()` 随后执行：
 
-## 8. target 偏置参数
+```text
+固定 MANUS -> L20 轴变换
+-> wrist/index MCP/middle MCP 建立掌心参考
+-> side-specific mediapipe_rotation
+-> mediapipe_scale
+-> palm_width_scale 和 palm_gap_scale
+-> palm_rotation_ccw_deg
+-> finger_rotation_deg
+```
 
-### 8.1 拇指
+左右手当前全局旋转：
 
-当前左右手 YAML 都有：
+```text
+left:  x=9.05 deg,  y=-15 deg, z=0 deg
+right: x=-20 deg,   y=-15 deg, z=-10 deg
+```
+
+四指固定长度 target 重建前，还会用以下五个点做统一相似变换：
+
+```text
+MANUS: wrist + index/middle/ring/pinky MCP
+L20:   neutral wrist + 四个 metacarpals
+```
+
+该变换包含平移、proper rotation 和单一均匀 scale。`proper` 表示不允许镜像反射。四条手指链共享同一个变换，避免每根手指各自对齐后破坏掌面关系。
+
+## 9. L20 固定骨长 target
+
+对某一段 MANUS 骨架，先计算方向：
+
+```text
+d_h = p_h,next - p_h,current
+u_h = d_h / ||d_h||
+```
+
+其中 `p_h` 是 MANUS 节点，`u_h` 是单位方向。再从 L20 neutral FK 获取对应机械段长 `L_r`，重建机械 target：
+
+```text
+p_target,next = p_target,current + u_h * L_r
+```
+
+因此：
+
+```text
+方向主要来自 MANUS
+长度来自当前 side 的 L20 URDF
+根点来自 L20 neutral 掌面
+```
+
+这解决了人手和机械手绝对尺寸不一致，但没有保留不同操作者的真实骨长比例。当前不同操作者在相同方向/角度下，会生成基本相同的 L20 固定长度链；个体差异只可能间接体现在 MANUS 方向和掌面注册中。若未来需要个体化比例，必须新增明确的人体骨长采集、配置持久化及映射策略，不能声称 `.mcal` 已经完成该功能。
+
+### 9.1 拇指 target offset
+
+当前左右手：
 
 ```yaml
 thumb_target_offset_m: [0.02, 0.0, -0.01]
 ```
 
-单位是米，坐标在变换后的 MANUS-L20 frame 中。它加到拇指的 MCP/IP/TIP target 上，CMC 根点保持锚定到 L20 neutral base：
+该偏置只加到 thumb MCP/IP/TIP，即 `target[2:5]`，CMC 保持锚定。原因是 `full_hand_origin: mcp` 下，四点共同平移会在相对向量中被抵消，只改变显示而不一定改变求解。
 
-```text
-target[2:5] += thumb_target_offset_m
-```
+### 9.2 四指 target offset
 
-它是 Cartesian target 偏置，不是旋转，也不是改变某一节骨段长度。当前实现特意只偏置 CMC 后的点；如果把四个拇指点整体平移，`full_hand_origin: mcp` 下的相对向量可能把平移抵消。
-
-### 8.2 四指
-
-当前左右手 YAML 都有：
+当前左右手：
 
 ```yaml
-# left
-long_finger_target_offset_m:
-  index:  [0.0, 0.0, 0.02]
-  middle: [0.0, 0.0, 0.02]
-  ring:   [0.0, 0.0, 0.02]
-  pinky:  [0.0, 0.0, -0.02]
-
-# right (当前工作区调参)
 long_finger_target_offset_m:
   index:  [0.0, 0.0, 0.02]
   middle: [0.0, 0.0, 0.02]
   ring:   [0.0, 0.0, 0.02]
   pinky:  [0.0, 0.0, 0.0]
-
-w_long_finger_target_offset: 1.0
 ```
 
-每条完整五点链刚性平移：`MCP/PIP/IP/DIP/TIP` 全部加同一个偏置，因此不会改变
-target 内部骨段长度。为了让平移影响 L20 pose，native-25 loss 额外对每根长手指的
-`PIP/IP/DIP/TIP` 加 Cartesian Huber position loss；原有四段方向 loss 仍保留。
-当前额外位置项没有直接比较 MCP 根点，所以不要把它描述成“完全独立的 MCP 根点校准”。
+每根长手指的 MCP/PIP/IP/DIP/TIP 整条 target 链刚性平移，所以该 target 链内部骨段长度不变。为了让这种整体平移影响 IK，优化器包含 `w_long_finger_target_offset` 对应的额外 Cartesian loss。仅改变方向 loss 无法感知整条链的共同平移。
 
-## 9. 当前优化器真实工作方式
+## 10. Pinocchio、Jacobian 和解析梯度 IK
 
-### 9.1 外层入口
+### 10.1 Pinocchio 的职责
 
-active YAML：
-
-```yaml
-optimizer:
-  type: AdaptiveOptimizerAnalytical
-  use_mimic_joints: true
-
-retarget:
-  keypoint_layout: l20_native_25
-  ik_fingers: [thumb, index, middle, ring, pinky]
-  split_thumb_optimizer: true
-```
-
-控制器调用：
-
-```python
-target = geometry.native_25_target_keypoints(transformed_native)
-qpos = retargeter.optimizer.solve_native25(target, last_qpos=last_qpos)
-```
-
-### 9.2 一套输入骨架不等于一个 NLopt 问题
-
-当前输入确实只有一套 25 点骨架，但因为 `split_thumb_optimizer: true`，`Retargeter` 创建：
+Pinocchio 读取 side-specific L20 URDF，建立关节树、关节限位、link frame 和 mimic 映射。给定当前关节向量 `q`，它计算：
 
 ```text
-thumb_optimizer = AdaptiveOptimizerAnalytical(ik_fingers=[thumb])
-long_optimizer  = AdaptiveOptimizerAnalytical(ik_fingers=[index,middle,ring,pinky])
+x_i(q): 第 i 个目标 link 的三维位置
+J_i(q): x_i 对所有独立关节 q 的位置 Jacobian
 ```
 
-每帧实际流程是：
+Jacobian 的含义是：
 
 ```text
-1. 25 点 target 转成一个兼容通用 21 点接口的 thumb view
-2. thumb_optimizer.solve(thumb view)
-3. long_optimizer.solve_native25(原始 25 点 target)
-4. 依据不重叠 qpos indices 合并两次结果
-5. LPFilter 过滤合并后的 qpos
+delta x_i ~= J_i(q) * delta q
 ```
 
-这样做的原因不是两套 MANUS 骨架，而是防止四指变化触发拇指的 NLopt 局部解分支变化。拇指和四指的独立 qpos 被检查不能重叠。
+即关节变化 `delta q` 会造成 link 位置变化 `delta x_i`。
 
-如果要测试真正的单一全手问题，需要在左右手 YAML 中临时设置：
+### 10.2 位置损失梯度
 
-```yaml
-split_thumb_optimizer: false
+若某个 link 的位置误差为：
+
+```text
+e_i(q) = x_i(q) - t_i
 ```
 
-这时 `Retargeter` 使用一个 `AdaptiveOptimizerAnalytical`，`solve_native25()` 在一次 FK/Jacobian/NLopt 优化中同时计算 thumb 和四指目标。不要在没有对比实验的情况下把 `split_thumb_optimizer` 改掉，因为当前配置是为了保持已校准拇指的稳定分支。
+`t_i` 是 target。普通平方损失可写成：
 
-### 9.3 NLopt 和 warm start
+```text
+L_i(q) = 1/2 * ||e_i(q)||^2
+```
 
-`BaseOptimizer` 对每个优化器设置：
+根据链式法则，对 q 的梯度为：
+
+```text
+dL_i/dq = J_i(q)^T * e_i(q)
+```
+
+当前实现使用 Huber loss，而不是所有误差都直接平方；原理仍然是先计算损失对空间误差的导数，再左乘 Jacobian 转成对关节变量的导数。
+
+### 10.3 方向损失梯度
+
+对一段由两个 FK 点形成的机器人向量：
+
+```text
+v(q) = x_b(q) - x_a(q)
+```
+
+其单位方向为：
+
+```text
+u(q) = v(q) / ||v(q)||
+```
+
+目标单位方向为 `u_target`。方向误差可表示为 `u(q)-u_target`。向量 Jacobian 是：
+
+```text
+J_v(q) = J_b(q) - J_a(q)
+```
+
+单位化还需要乘上归一化导数：
+
+```text
+du/dv = (I - u*u^T) / ||v||
+```
+
+因此方向损失最终也能得到对 q 的解析梯度。解析梯度比数值差分更适合 60 Hz 连续求解，因为不需要为每个关节反复扰动并重新做 FK。
+
+### 10.4 NLopt 求解设置
+
+当前 `BaseOptimizer` 使用：
 
 ```text
 algorithm: NLopt LD_SLSQP
 maxeval: 50
 ftol_abs: 1e-4
-lower/upper bounds: 来自 L20 URDF joint limits
+lower/upper bounds: L20 URDF joint limits
+initial qpos: 上一帧 qpos；首次为 joint limit 中值
 ```
 
-初值优先使用上一帧 qpos，再裁剪到 URDF 限位；没有上一帧时使用关节限位中值。`norm_delta: 0.04` 对当前 active qpos 加上一帧变化正则。
+`norm_delta: 0.04` 对关节变化增加正则，使相邻帧更连续。若 NLopt 抛出 `RuntimeError`，当前 optimizer 会打印错误并返回本次初始 qpos，通常等于上一帧姿态。不可达 target 没有单独的可达性分类，求解器会在关节限位内寻找损失较小的近似解，因此可能贴近限位或在局部解分支间变化。
 
-`use_mimic_joints: true` 让 L20 URDF 的 `<mimic>` 关系参与 FK 和 qpos 映射。不要为了让 DIP 看起来独立而删除 mimic 标签；那会让优化模型和真机机械结构不一致。
+## 11. 当前损失函数
 
-### 9.4 当前左右手配置要以 YAML 为准
-
-当前工作区的左右手配置不要求所有调参值相同。当前已确认的关键值为：
-
-```text
-                         left                         right
-lp_alpha                0.20                         0.50
-native_25_direction     [8.0, 4.0, 2.0, 4.0]        [8.0, 4.0, 2.0, 4.0]
-thumb_target_offset     [0.02, 0.0, -0.01]           [0.02, 0.0, -0.01]
-```
-
-四指 offset 可能正在单独调参，不能根据本文或另一只手的值覆盖当前 YAML。启动前直接检查：
-
-```text
-src/manus-l20-controller/config/retarget_manus_l20_left.yaml
-src/manus-l20-controller/config/retarget_manus_l20_right.yaml
-```
-
-## 10. 当前 native-25 损失函数
-
-内部计算单位是 cm；YAML 中的 target offset 仍以米配置，进入 optimizer 前转换为 cm。
-
-### 10.1 拇指项
-
-拇指使用已校准的 full-hand 向量目标。当前 `full_hand_origin: mcp`，即比较 L20 thumb link 相对 thumb CMC origin 的向量，主要包括 CMC->MCP、CMC->IP、CMC->TIP 的误差，并使用 Huber loss。`pinch_thumb_enabled: false`，所以拇指不跟随长手指的 adaptive pinch alpha 切换分支。
-
-### 10.2 四指方向项
-
-左右手的具体值以 YAML 为准；当前工作区为：
-
-```yaml
-# left/right
-native_25_direction_weights: [8.0, 4.0, 2.0, 4.0]
-
-```
-
-四个值依次对应：
-
-```text
-MCP -> PIP
-PIP -> IP
-IP  -> DIP
-DIP -> TIP
-```
-
-当前主要依赖方向误差，不依赖五个点的普通 position loss：
+当前左右手主要参数相同：
 
 ```yaml
 native_25_position_weights: [0.0, 0.0, 0.0, 0.0, 0.0]
+native_25_direction_weights: [0.0, 2.0, 4.0, 8.0]
+w_long_finger_target_offset: 1.0
+w_hyper: 0.5
+w_couple: 0.0
+pinch_thumb_enabled: false
 ```
 
-方向项对 L20 的作用大致是：
+四个方向权重依次对应：
 
 ```text
-MCP -> PIP  -> MCP pitch/roll 方向
-PIP -> IP   -> PIP/proximal 方向
-IP  -> DIP  -> mimic distal 观测方向
-DIP -> TIP  -> 末端方向
+MCP -> PIP: 0.0
+PIP -> IP:  2.0
+IP  -> DIP: 4.0
+DIP -> TIP: 8.0
 ```
 
-配置中还保留：
+普通五点位置权重当前全部为零，但代码接口仍存在。`w_long_finger_target_offset` 是另一条专门让非零四指 target offset 生效的位置项，不能与 `native_25_position_weights` 混为一谈。
+
+`w_hyper` 是超伸软约束；`w_couple=0` 表示通用耦合损失关闭，机械耦合主要由 URDF mimic 表达。`pinch_thumb_enabled=false` 表示当前不启用旧 adaptive pinch 分支。
+
+优化器内部几何损失使用 cm，配置中的 `*_offset_m` 使用 m，进入损失前会做单位换算。
+
+## 12. 一套骨架与两个优化分区
+
+当前输入和 target 都只有一套 Native-25 骨架，但 YAML 设置：
 
 ```yaml
-w_long_finger_root_direction: 0.2
+ik_fingers: [thumb, index, middle, ring, pinky]
+split_thumb_optimizer: true
 ```
 
-它是通用 21 点 analytical loss 中的四指 MCP->PIP 完整 3D 方向扩展，不会移动 MCP 根点。当前 native-25 专用循环的四段权重由 `native_25_direction_weights` 控制；使用 `split_thumb_optimizer: true` 时，拇指走通用 21 点 `solve()`，长手指走 native-25 `solve_native25()`，因此这个参数不会额外进入当前长手指 native-25 objective。不要把两个 objective 的参数作用混写。
-
-### 10.3 可选位置项和约束
-
-`native_25_position_weights` 是五个非负值，对应：
+运行时创建：
 
 ```text
-metacarpals, proximal, middle, distal, tip
+thumb optimizer: thumb 独立 qpos
+long optimizer:  index/middle/ring/pinky 独立 qpos
 ```
 
-现在全为 0，因此默认不参与普通 native-25 位置 loss，但代码和参数接口必须保留，方便以后实验。
+每帧分别求解，再按互不重叠的 qpos index 合并。这样做不是因为有两套 MANUS 骨架，而是为了隔离非线性局部优化，避免四指 target 变化影响已经校准的拇指局部解。
 
-其他保留项：
+设置 `split_thumb_optimizer: false` 才会变成一个全手 NLopt 问题。理论上关节不共享时可以合并，但目标函数、正则项、初值和局部最优仍会让各手指在数值求解中相互影响。改动此项必须重新验证左右手拇指连续性、对指动作和不可达 target 行为。
 
-```text
-w_hyper=0.5, soft_min=0.0
-  对 active PIP/DIP qpos 做软超伸惩罚
+## 13. 低通滤波和控制频率
 
-w_couple=0.0
-  当前关闭；L20 mimic 已经表达机械耦合，不能随意开启
+当前真机控制频率默认 60 Hz。左右手 YAML 当前为：
 
-lp_alpha
-  qpos 低通滤波系数，越小越平滑但延迟越大
+```yaml
+lp_alpha: 0.20
+thumb_lp_alpha: 0.15
+long_finger_lp_alpha: 0.10
 ```
 
-当前左右手 `lp_alpha` 不同：
+分区模式下，拇指和四指使用独立 alpha。滤波公式：
 
 ```text
-left:  0.20
-right: 0.50
+y_k = y_(k-1) + alpha * (x_k - y_(k-1))
 ```
 
-MuJoCo launch 还会把 `filter_alpha` 默认设为 `1.0`，并直接覆盖 Retargeter 的 `lp_filter.alpha`；因此 MuJoCo 默认基本不做 qpos 低通，这不是一个独立的显示滤波器。真机不接收这个 launch 参数，使用 YAML 中的 `lp_alpha`。
+alpha 越大响应越快、噪声越明显；alpha 越小更平滑、跟随延迟更大。`lp_alpha` 是兼容 fallback，不应把它误认为当前所有关节都只使用同一个值。
 
-### 10.4 拇指 target 不可达时的行为
+控制器订阅回调只保存最新完整 MANUS 帧，60 Hz timer 每次消费一帧。旧帧不会排队求解，这对限制端到端延迟很重要。
 
-当前没有“target 是否在拇指工作空间内”的显式判定。拇指 target 超出工作空间时，
-NLopt 仍会在 URDF 关节限位内寻找损失较小的 qpos：
+## 14. qpos 到 L20 20-byte 命令
+
+canonical slot 语义：
 
 ```text
-可达 target        -> 尽量拟合 target
-不可达 target      -> 停在限位内的近似最优姿态，可能贴近一个或多个关节边界
-NLopt RuntimeError  -> 回退到本次初始 qpos，通常是上一帧 qpos
-首次求解且无上一帧  -> 使用 URDF 关节限位中值
+0..4    thumb/index/middle/ring/pinky root flexion
+5..9    thumb roll + 四指 MCP roll/abduction
+10      thumb yaw
+11..14  fixed/reserved
+15      thumb MCP
+16..19  index/middle/ring/pinky PIP-derived flexion
 ```
 
-L20 左手拇指的 URDF 限位包括：
+每个 slot 的 `min_rad/max_rad`、`min_command/max_command`、multiplier 和 fixed value 都在：
 
 ```text
-thumb_cmc_roll   0 .. 1.3090 rad
-thumb_cmc_yaw    0 .. 1.5882 rad
-thumb_cmc_pitch  0 .. 0.7854 rad
-thumb_mcp        0 .. 1.2217 rad
+src/manus-l20-controller/config/l20_command_left.yaml
+src/manus-l20-controller/config/l20_command_right.yaml
 ```
 
-## 11. MuJoCo 和真机的差异
-
-### 11.1 MuJoCo
-
-`thumb_sim_mode:=angles` 是当前唯一支持的仿真模式。MuJoCo 每帧：
+canonical 与厂商 SDK 的拇指 slot 定义不同，adapter 在发送边界交换：
 
 ```text
-求解 L20 qpos
--> canonical command bytes
--> 四指按 command bytes 反解 qpos
--> 拇指保留连续 L20 qpos
--> 写入 MuJoCo
+canonical slot 5  thumb roll -> SDK slot 10
+canonical slot 10 thumb yaw  -> SDK slot 5
 ```
 
-因此仿真中的拇指保持连续角度，四指模拟 L20 command mapping。MuJoCo 还显示 MANUS 原始 25 点、L20 固定长度 target 和 L20 FK/native FK overlay；青色拇指链来自 L20 FK，不是额外的 target 骨架。
+不要在优化器、command mapper 和 driver 三处重复交换，否则 roll/yaw 会再次错位。
 
-MuJoCo 不使用真机 command limiter，也不通过 CAN。
+## 15. 命令 limiter、watchdog 和 estop
 
-### 11.2 真机
+### 15.1 Command limiter
 
-真机控制器每帧：
+`L20CommandRateLimiter` 同时执行：
 
 ```text
-MANUS -> target -> L20 qpos -> LPFilter -> canonical 20-byte command
--> command bounds/slew limiter（默认开启）
--> ROS command topic
--> thumb roll/yaw SDK adapter
+1. 将每个 byte clamp 到 safety.min_command/max_command
+2. 将每周期变化限制在 +/- max_delta_per_cycle
+```
+
+当前左右手：
+
+```yaml
+max_delta_per_cycle: 30
+```
+
+`command_limiter_enabled:=false` 会同时绕过安全边界 clamp 和 slew limiter，不只是关闭“速度限制”。此选项仅适合受控诊断，不能作为 IK 问题的长期修复。
+
+### 15.2 Watchdog
+
+默认超时 `0.30 s`。超过该时间未收到当前 side 的有效 MANUS 帧后：
+
+```text
+reset Retargeter LP filter
+clear last fused qpos
+持续发布 safe_command
+若 limiter 开启，则逐周期向 safe_command 收敛
+```
+
+watchdog 只监视 MANUS 输入，不会断电，也不会停止 ROS driver。当前 watchdog 不会清除位置导纳已积累的 force offset，这是已知风险。
+
+### 15.3 软件 estop
+
+控制器订阅全局 `/l20/estop`，消息类型 `std_msgs/Bool`。`true` 时：
+
+```text
+reset LP filter
+reset force controller offsets
+clear last fused qpos
+发布 safe_command
+```
+
+双手默认订阅同一个 topic，因此一次软件 estop 会作用于两侧。它仍不是物理急停、驱动器禁能或 STO。真机部署必须保留可触达的硬件断能方案。
+
+## 16. MuJoCo 与真机的差异
+
+MuJoCo 使用同一 MANUS 解析、坐标变换、target 重建和 IK，但不会经过 L20 CAN driver。当前 `thumb_sim_mode:=angles` 下，拇指直接使用连续 qpos；四指通过 command bytes 映射回仿真 qpos，以接近真机命令离散化。
+
+真机链路：
+
+```text
+IK qpos
+-> qpos LP filter
+-> canonical command mapper
+-> optional command limiter
+-> SDK slot adapter
 -> l20_driver
 -> CAN
 ```
 
-真机控制器缓存的是经过实际 command 反解后的 qpos，作为下一帧 `norm_delta` 的 warm-start 参考。因此 limiter 开启时，优化器会逐渐跟随“实际正在发送的姿态”。
+真机控制器会把实际发布 command 反解回 qpos，作为下一帧 temporal regularization 的参考。因此 limiter 开启时，warm start 跟随的是实际发送姿态，而不是未经限幅的理想 IK 输出。
 
-## 12. L20 20-byte command 和安全层
+可视化中的青色拇指链来自 L20 FK overlay，不代表项目同时向优化器输入第二套拇指骨架。
 
-canonical command slot：
+## 17. 触觉反馈
 
-```text
-0..4    thumb/index/middle/ring/pinky root flexion
-5..9    thumb roll + four long-finger MCP roll/abduction
-10      thumb yaw
-11..14  reserved/fixed
-15      thumb MCP
-16..19  index/middle/ring/pinky PIP-derived distal flexion
-```
+硬件 launch 只有在 `enable_haptics:=true` 时启动触觉源和反馈节点。
 
-具体关节量程、byte polarity、multiplier、safe pose 和 safety envelope 都在 side-specific `l20_command_*.yaml`。不要从 slot 编号推测真实 SDK 槽位，因为安装的 L20 SDK 存在拇指 roll/yaw 槽位交换。
-
-发送前：
+topic 映射：
 
 ```text
-canonical slot 5 = thumb roll
-canonical slot 10 = thumb yaw
-        |
-        v
-sdk adapter 交换 slot 5 和 slot 10
-        |
-        v
-L20 SDK / CAN
+L20 left force  -> /manus_l20_haptics/left/force
+L20 right force -> /manus_l20_haptics/right/force
+
+left MANUS vibration  -> /manus_glove_1/vibration_cmd
+right MANUS vibration -> /manus_glove_0/vibration_cmd
 ```
 
-当前 limiter 类 `L20CommandRateLimiter` 做两件事：
+默认参数：
 
 ```text
-1. 每个 slot clamp 到 safety.min_command/max_command
-2. 每个 control cycle 限制变化不超过 max_delta_per_cycle
+tactile_rate_hz: 20.0
+tactile_read_mode: auto
+tactile_matrix_reduce: max
+tactile_matrix_sleep_sec: 0.005
+haptic_normal_force_full_scale: 100.0
+haptic_attack_alpha: 1.0
+haptic_release_alpha: 1.0
+haptic_contact_threshold: 0.0
+haptic_contact_min_intensity: 0.10
+haptic_max_intensity: 1.0
 ```
 
-当前配置值：
+矩阵触觉模式默认取每根手指矩阵中的最大有效 cell。正力值被线性归一化到振动强度；接触后至少输出 `contact_min_intensity`，零力在下一触觉帧停止。五个输出按 thumb/index/middle/ring/pinky 排列。
 
-```text
-left  max_delta_per_cycle: 30
-right max_delta_per_cycle: 2
-```
+触觉源和运动 driver 可能并行访问同一 CAN 接口。若出现 CAN 查询延迟或运动抖动，应先降低 `tactile_rate_hz` 并分别观察触觉和运动 topic，不能把触觉轮询加入 60 Hz IK 回调。
 
-左手的 `30` 在 60 Hz 下允许单周期最多变化 30 个 byte，属于较宽的输出 slew
-限制；它只限制真机命令输出。关闭
-`command_limiter_enabled` 后连这一层保护也没有，不能用来修复 IK 分支问题。
-
-`command_limiter_enabled:=false` 时，控制器直接发布 mapper 生成的 command（仍为 uint8），但 watchdog 超时和软件 estop 仍会发布 safe command；在真机上使用该开关必须明确接受失去 per-cycle slew protection 的风险。
-
-MANUS watchdog 默认 0.30 秒。输入超时或软件 estop 后，控制器向 `safe_command` 运动；物理急停由真实硬件侧提供。
-
-## 13. geometry_msgs 为什么必须保留
-
-`geometry_msgs` 不是 analytical optimizer依赖，而是 MANUS ROS 消息和 publisher 的依赖：
-
-```text
-manus_ros2_msgs/ManusRawNode.msg
-  -> geometry_msgs/Pose
-
-manus_ros2_msgs/ManusGlove.msg
-  -> geometry_msgs/Pose / Quaternion
-
-manus_ros2 C++ publisher
-  -> geometry_msgs::msg::Pose
-```
-
-所以必须保留：
-
-```text
-src/input_devices/manus_input/manus_ros2_msgs/package.xml
-src/input_devices/manus_input/manus_ros2_msgs/CMakeLists.txt
-src/input_devices/manus_input/manus_ros2/package.xml
-src/input_devices/manus_input/manus_ros2/CMakeLists.txt
-```
-
-`manus_l20_controller` Python 代码没有直接构造 `geometry_msgs`，不要因为优化器不 import 它就从 MANUS 消息包删除；删除会导致消息生成或 C++ publisher 编译失败。
-
-## 14. 当前保留但 active launch 不调用的能力
-
-这些不是当前两条命令的必要路径，但暂时保留给后续适配和实验：
-
-### 14.1 `VectorOptimizer`
-
-代码：
-
-```text
-src/manus-l20-retargeting/manus_l20_retargeting/opt/vector.py
-```
-
-它通过显式 `retarget.key_vectors` 配置最小化人手和机器人之间的多组向量误差。当前 MANUS-L20 YAML 选择的是 `AdaptiveOptimizerAnalytical`，因此 `VectorOptimizer` 不会被 launch 加载。
-
-### 14.2 通用 21 点 helper
-
-`manus_raw_nodes_to_mediapipe()`、`Retargeter.retarget()` 和部分 FullHand/TipDir helper 仍支持 通用历史 21 点接口。active L20 controller 使用的是：
-
-```text
-manus_raw_nodes_to_l20_25()
-transform_native_keypoints()
-native_25_target_keypoints()
-solve_native25()
-```
-
-21 点接口是兼容和测试能力，不是第二条 MANUS-L20 运行链路。
-
-### 14.3 `pinch_thumb_enabled`
-
-原 analytical optimizer 的 adaptive pinch 分支仍保留。当前 L20 YAML 设置为 `false`，防止拇指走 pinch 分支；而 active 的长手指 native-25 `solve_native25()` 使用固定的 native-25 方向/位置 objective，不调用通用 21 点的 pinch alpha 混合。不要把“参数存在”理解为当前拇指或长手指一定使用 pinch objective。
-
-### 14.4 `native_25_position_weights`
-
-当前全 0，数值上关闭，但解析、校验、loss 分支和测试保留。后续若启用，必须同时考虑方向项、位置项归一化和 L20 mimic 结构。
-
-### 14.5 第三方优化器来源
-
-```text
-temp/external-retargeting-snapshot
-third_party/external-retargeting-snapshot
-```
-
-这两个目录是参考/备份，不是 active Python import 来源。当前真正加载的 analytical package 是：
-
-```text
-src/manus-l20-retargeting/manus_l20_retargeting
-```
-
-检查实际 import：
+独立 smoke test：
 
 ```bash
-source tools/setup_xr_env.sh
-python -c "import manus_l20_retargeting; print(manus_l20_retargeting.__file__)"
+./scripts/run.sh haptics \
+  hand_side:=left \
+  can:=can0 \
+  glove_id:=1 \
+  mock:=true
 ```
 
-不能把 `temp/` 或 `third_party/` 中的代码直接复制回 active 包，除非先比较当前本地修改和 L20 接口。
+独立 haptics launch 的默认 force topic 是 `/manus_l20_haptics/force`；完整 hardware launch 使用带 side 的 topic。调试时不要混淆二者。
 
-## 15. 不要误删或误判为残留的内容
+## 18. 实验性位置导纳控制
 
-当前两条 launch 不需要的旧 teleoperation 方向可以视为非 active 参考路径，例如旧 alternate hand path、PICO、SteamVR、Tianji、camera 或 Docker 流程。但删除前仍需用 `rg` 检查 ROS package、setup entry point 和测试是否引用它。
-
-以下内容虽然不是每个节点都直接 import，但属于当前 runtime contract：
+启用条件：
 
 ```text
-manus_ros2_msgs
-geometry_msgs
-L20 URDF 的 mimic 标签
-l20_description meshes
-l20_command_mapper.py
-l20_sdk_layout.py（真机）
-l20_driver（真机）
-MANUS .mcal 标定文件
+hardware launch: enable_force_control:=true
+触觉输入: /manus_l20_haptics/{side}/force
 ```
 
-当前只支持 `l20_native_25`。旧的 `standard`、`l20_root_mcp`、`l20_cmc_mcp` 如果在历史文档或参考代码中出现，不代表 launch 仍可用；active launch 和 controller 参数已经只接受 `l20_native_25`。
+每根手指维护一个三维 offset。根据 target 根点到 tip 的当前方向 `u` 和力误差：
 
-## 16. 构建、测试和导入路径检查
-
-运行环境初始化：
-
-```bash
-source tools/setup_xr_env.sh
+```text
+e_f = measured_force - target_force
+v = admittance_gain * e_f
+offset_(k+1) = offset_k + u * clamp(v) * dt
 ```
 
-该脚本会激活 `xr` Conda 环境、source ROS Humble、加载已构建的 workspace install，并设置 Pinocchio/cmeel、NLopt、MuJoCo、L20 SDK 和左右手 URDF 路径。
+超过目标力时沿伸展方向退让，低于目标力时沿闭合方向修正；超过 `max_force` 时附加最大开指速度。offset 有最大模长限制，只加到每指根点之后的 downstream targets，thumb CMC 和长指 MCP 根点保持锚定。
+
+这属于位置导纳，不是严格力控：
+
+```text
+没有电机电流/力矩控制
+没有动力学模型或质量-阻尼-刚度模型
+没有稳定性证明
+输出仍然经过 IK、byte 映射和位置驱动
+```
+
+当前配置默认关闭，默认 `max_compliance_offset=0.10 m` 对 L20 尺度偏大，未经真机逐指验证前应显著缩小。
+
+### 18.1 当前必须修复或确认的风险
+
+1. 控制器无论 `enable_force_control` 是否开启，都把 `self._force_controller.config.position_weight` 传给 `solve_native25()`。默认值为 `1.0`，所以关闭力控时也可能启用额外动态位置损失。这与“关闭后完全不影响原 IK”不一致。
+
+2. `FingerForce.valid=false`、负数力值或触觉超时只会停止继续积分，不会把已有 offset 清零或衰减回零。恢复触觉前，旧偏置仍可继续作用于 target。
+
+3. MANUS watchdog 重置 qpos filter 和 warm start，但不重置 force offset。只有软件 estop 当前会调用 `force_controller.reset()`。
+
+4. 当前只有数学单元测试，没有真实 L20 触觉闭环下的稳定性、最大位移、物体释放和失联恢复验证。
+
+在以上问题处理和真机验证完成前，不应把 `enable_force_control` 作为默认生产功能。
+
+## 19. ROS 节点和 topic
+
+主要节点：
+
+```text
+manus_data_publisher                  MANUS 数据和振动 SDK 边界
+manus_l20_controller_{side}          解析、target、IK、command
+l20_sdk_command_adapter_{side}       canonical -> SDK slot
+l20_driver                           SDK/CAN 真机发送
+manus_l20_mujoco_sim_{side}          MuJoCo 仿真
+manus_l20_tactile_source_{side}      L20 触觉采集
+manus_l20_haptic_feedback_{side}     force -> vibration
+```
+
+主要 topic：
+
+```text
+/manus_glove_0                       right ManusGlove
+/manus_glove_1                       left ManusGlove
+/manus_glove_0/vibration_cmd         right ManusVibrationCommand
+/manus_glove_1/vibration_cmd         left ManusVibrationCommand
+/l20/{side}/command                  canonical UInt8MultiArray[20]
+/l20/{side}/sdk_command              SDK layout UInt8MultiArray[20]
+/manus_l20_haptics/{side}/force      FingerForce
+/l20/estop                           Bool
+```
+
+具体 landmarks 和 driver topic 以 launch 中传参为准。排查“节点启动但无数据”时依次检查：进程是否仍存活、MANUS topic 是否发布、`msg.side` 是否正确、控制器 command topic 是否变化、adapter 输出是否变化、CAN 是否 up。
+
+`libncurses.so.6: no version information available` 和 `libtinfo.so.6: no version information available` 通常是 Conda 动态库版本警告，本身不能证明节点已成功运行，也不能解释 `ros2 node list` 为空。必须继续查看进程退出码和完整 launch 日志。
+
+## 20. 正式构建、测试和启动
+
+所有脚本都会自行定位仓库根目录，可从任意当前目录执行。以下示例假设当前 shell 位于仓库根目录，仅为简洁。
 
 构建：
 
 ```bash
-colcon build --symlink-install
-source install/setup.bash
+./scripts/build.sh
 ```
 
-脚本内部会把 colcon 构建隔离到系统 Python；不要因为运行时使用 Conda 就手动把 Conda Python 强行传给 ROS CMake。
-
-纯 Python 测试：
+测试：
 
 ```bash
-source tools/setup_xr_env.sh
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
-"$XR_CONDA_PREFIX/bin/python" -m pytest -q \
-  src/manus-l20-controller/test src/manus-l20-retargeting/test
+./scripts/test.sh
 ```
 
-当前已知验证结果：
+左手 MuJoCo：
+
+```bash
+./scripts/run.sh sim \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  thumb_sim_mode:=angles
+```
+
+右手只需改为 `side:=right`，双手改为 `side:=both`。
+
+左手真机：
+
+```bash
+./scripts/run.sh hardware \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  l20_can:=can0 \
+  debug_thumb_command:=false
+```
+
+第一次连接或修改映射后，应先使用：
 
 ```text
-最近一次 target offset 相关测试：11 passed
-完整测试和 colcon build 的结果以当前工作区重新执行为准
-左右手 Retargeter 配置应分别加载各自 YAML 和 URDF
+enable_l20_hardware:=false
 ```
 
-检查 import 来源：
+完成 dry-run，再在机械手固定、物理急停可用的条件下启用硬件。
+
+启用触觉：
 
 ```bash
-python -c "import manus_l20_retargeting; print(manus_l20_retargeting.__file__)"
+./scripts/run.sh hardware \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  enable_haptics:=true \
+  l20_can:=can0 \
+  tactile_read_mode:=auto \
+  debug_thumb_command:=false
 ```
 
-应指向当前 workspace 的 `build/` 或 `install/`，不应指向 `temp/external-retargeting-snapshot`。
+双手若使用不同 CAN：
 
-## 17. 资源、Git 和跨机器运行
+```bash
+./scripts/run.sh hardware \
+  side:=both \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  l20_left_can:=can0 \
+  l20_right_can:=can1 \
+  debug_thumb_command:=false
+```
 
-以下资源可能被 `.gitignore` 忽略或依赖本机授权/硬件，不能假设仅 clone Git 就能完整运行：
+实验性导纳只能在触觉可用时启用：
+
+```bash
+./scripts/run.sh hardware \
+  side:=left \
+  manus_layout:=l20_native_25 \
+  enable_l20_hardware:=true \
+  enable_haptics:=true \
+  enable_force_control:=true \
+  l20_can:=can0 \
+  tactile_read_mode:=auto \
+  debug_thumb_command:=false
+```
+
+## 21. 配置入口和调参顺序
+
+主要配置文件：
 
 ```text
-vendor/l20_sdk/
-src/l20_description/urdf/*.urdf
-src/input_devices/manus_input/manus_ros2/calibration/Calibration_left.mcal
-src/input_devices/manus_input/manus_ros2/calibration/Calibration_right.mcal
-MANUS SDK binaries / device permissions
-CAN interface configuration
-xr Conda environment
+retarget_manus_l20_left.yaml   左手 frame、target、loss、filter、force
+retarget_manus_l20_right.yaml  右手 frame、target、loss、filter、force
+l20_command_left.yaml          左手 qpos-byte、safe pose、safety
+l20_command_right.yaml         右手 qpos-byte、safe pose、safety
 ```
 
-换机器时至少准备 ROS Humble、Python 3.10 xr environment、MANUS SDK、左右手 `.mcal`、左右手 L20 URDF 和 meshes、L20 SDK、Pinocchio/NLopt/MuJoCo/NumPy/SciPy/PyYAML，以及 CAN 权限和 bitrate。
-
-启动真机前检查：
-
-```bash
-ip -details link show can0
-```
-
-必要时按硬件文档设置 CAN bitrate 并执行 `ip link set can0 up`。`Network is down` 通常是 CAN 未上电、未 up 或设备链路问题，不是 IK 代码错误。
-
-## 18. 给其他 AI 的修改规则
-
-1. 先读本文件、`MANUS_L20_WORKFLOW.md`、`docs/manus-l20.md`，再读 active launch 和当前左右手 YAML。
-
-2. 修改前执行：
-
-```bash
-git status --short
-git log -5 --oneline
-python -c "import manus_l20_retargeting; print(manus_l20_retargeting.__file__)"
-```
-
-3. 不要把“单一 25 点输入骨架”和“单一 NLopt 优化问题”混为一谈。当前 `split_thumb_optimizer: true`，确实是两个 optimizer instance；如果改为单一全手，必须做左右手仿真对比和拇指局部解稳定性测试。
-
-4. 不要用旋转参数替代 Cartesian target offset。旋转改变方向，target offset 才是位置偏置；但位置偏置是否能传到某个实际 L20 qpos，还取决于对应 loss 是否启用。
-
-5. 不要删除 `geometry_msgs`、`manus_ros2_msgs`、L20 URDF mimic 或真机 adapter；它们属于输入消息、机械模型或 SDK 边界，不是 analytical optimizer残留。
-
-6. 不要只改 YAML 而不检查对应的解析和 loss 分支。尤其是 `native_25_position_weights`、`long_finger_target_offset_m`、`split_thumb_optimizer` 和 `command_limiter_enabled`。
-
-7. 不要把 `command_limiter_enabled:=false` 当成算法修复。它只绕过真机输出的 command clamp/slew 层，适合诊断限幅造成的慢动作，不改变 target、IK 或 qpos。
-
-8. 修改 native-25 时必须维护以下契约的一致性：
+建议按以下顺序调参：
 
 ```text
-manus_landmarks.py
-l20_geometry.py
-Retargeter.transform_native_keypoints()
-AdaptiveOptimizerAnalytical.solve_native25()
-MuJoCo overlay
-controller tests
+1. 确认 MANUS 25 点语义和 side
+2. 确认 L20 URDF link/mimic 与真机一致
+3. 校准全局掌心坐标 mediapipe_rotation
+4. 校准 palm width/gap 和 finger rotation
+5. 必要时使用 Cartesian target offset
+6. 调整 IK direction/position 权重
+7. 调整 thumb/long-finger LP alpha
+8. 最后验证 qpos-byte 映射和 command safety
 ```
 
-9. 修改后至少运行：
+不要用低通滤波掩盖错误的坐标变换，不要用 command limiter 掩盖 IK 跳解，也不要用旋转参数代替真正的位置偏置。
+
+单位约定：
+
+```text
+URDF/qpos: rad 和 m
+rotation YAML: degree
+target offset YAML: m
+optimizer 几何 loss 内部: cm
+L20 command: uint8 0..255
+```
+
+## 22. 测试范围
+
+统一入口当前覆盖：
+
+```text
+src/manus-l20-controller/test
+src/manus-l20-retargeting/test
+src/manus-l20-haptics/test
+```
+
+测试主要验证纯数学和软件契约，例如 Native-25 解析、固定骨长、offset、optimizer、command mapping、触觉映射和 force controller。测试通过不等于以下硬件行为已验证：
+
+```text
+MANUS USB/授权/真实 .mcal
+左右手实际 CAN 方向和极限
+触觉矩阵返回值语义
+MANUS 马达真实振动
+导纳闭环稳定性
+物理急停和断能
+```
+
+修改后最小收尾：
 
 ```bash
 git diff --check
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "$XR_CONDA_PREFIX/bin/python" -m pytest -q \
-  src/manus-l20-controller/test src/manus-l20-retargeting/test
-colcon build --symlink-install
+./scripts/test.sh
+./scripts/build.sh
 ```
 
-10. 任何清理动作都必须先确认 `rg` 引用、ROS entry point、安装规则和测试；不要使用 `git reset --hard`、`git checkout --` 或递归删除来处理工作区。
+若硬件不在场，必须明确写“未执行真机验证”，不能写成测试通过。
 
-## 19. 最短接手摘要
+## 23. 当前保留但不是 active 主链路的代码
+
+`VectorOptimizer` 存在于 `opt/vector.py`，但当前 YAML 选择 `AdaptiveOptimizerAnalytical`，active launch 不会实例化它。
+
+通用 21 点 helper 和 thumb companion view 仍用于兼容及拇指 objective，不代表 runtime 支持第二种 layout。当前控制器入口只接受 `l20_native_25`。
+
+`native_25_position_weights` 当前为零，但解析、校验和 loss 接口仍保留，属于明确可配置能力，不应只删除 YAML。
+
+`pinch_thumb_enabled` 分支存在，但当前左右手关闭。
+
+删除任何“看起来没调用”的优化器能力前，必须检查 YAML factory、测试、兼容接口和后续适配计划。当前项目来自更通用的 retargeting 基础，active 路径和保留能力应在文档中区分，不能仅凭一次 launch 的 import 路径决定删除。
+
+## 24. 已知限制和技术债务
+
+1. retarget 层不解析 `.mcal`，没有操作者骨长和掌宽的自动个体化模型。
+2. 不可达 target 没有显式工作空间投影或解质量阈值。
+3. 拇指与四指仍为两个 NLopt 分区，并非单一全手优化问题。
+4. 位置导纳存在第 18.1 节列出的关闭语义、失效恢复和 offset 生命周期问题。
+5. `max_compliance_offset=0.10 m` 未经真机安全标定。
+6. 软件 estop/watchdog 不是硬件级急停。
+7. 触觉读取与运动 driver 共享 CAN 时需要现场验证带宽和争用。
+8. 外部 SDK、URDF、meshes 和部分 driver 资产可能被 `.gitignore` 忽略，Git clone 本身不足以复现真机环境。
+9. `doctor.sh` 不能安装系统依赖或构建 workspace，目前没有独立 `scripts/setup.sh`。
+10. 仓库文档和配置可能正在同一未提交工作区中修改，接手者必须先审查 diff。
+
+## 25. 修改规则
+
+1. 先读 active launch、左右手 YAML 和真实入口代码，再修改。
+2. 保持 Native-25 的 25 个 slot 在 parser、geometry、optimizer、MuJoCo overlay 和测试中一致。
+3. 不要删除 `geometry_msgs`。它由 MANUS 消息中的 Pose/Quaternion 和 C++ publisher 直接依赖，不是 IK 残留。
+4. 不要删除 URDF mimic 标签，否则 FK、独立 qpos 和真机机械耦合会不一致。
+5. 不要在源码或文档写个人绝对路径；外部资产通过 `.env` 或 launch 参数提供。
+6. 不要从历史备份或旧仓库直接覆盖 active optimizer 文件。
+7. 新增 fallback、重试或模拟模式必须有真实需求，且必须显式可观测。
+8. 真机安全相关修改必须扩大测试范围，并明确尚未执行的硬件验证。
+9. 不要用 `git reset --hard` 或 `git checkout --` 覆盖用户工作区。
+10. 收尾时检查临时 print、DEBUG、硬编码路径、未使用临时脚本和 `git diff --check`。
+
+## 26. 最短接手摘要
 
 ```text
-这是一个 ROS2 MANUS-to-LinkerHand-L20 项目。
-
-workspace:
-/home/huangzizhe/work/manus-l20-teleop
-
-active layout:
-l20_native_25
-
-25 points:
-0 wrist
-1..4 thumb CMC/MCP/IP/TIP（实际来自 MANUS MCP/PIP/DIP/TIP）
-5..9 index MCP/PIP/IP/DIP/TIP
-10..14 middle MCP/PIP/IP/DIP/TIP
-15..19 ring MCP/PIP/IP/DIP/TIP
-20..24 pinky MCP/PIP/IP/DIP/TIP
-
-active optimizer:
-AdaptiveOptimizerAnalytical
-use_mimic_joints=true
-split_thumb_optimizer=true
-
-因此：一套 25 点输入，但当前内部是 thumb optimizer + long-finger optimizer 两个 NLopt 实例，最后合并 disjoint qpos。
-
-active flow:
-MANUS raw_nodes
--> manus_landmarks.py
--> transform_native_keypoints
--> l20_geometry.py
--> solve_native25
--> LPFilter
--> l20_command_mapper.py
--> MuJoCo 或 command_limiter / SDK adapter / CAN
-
-target offset:
-拇指 CMC 固定、MCP/IP/TIP target 加 thumb_target_offset_m
-四指 MCP/PIP/IP/DIP/TIP target 整条链加 long_finger_target_offset_m
-
-拇指 target 不可达:
-不可达 target 不会自动报“无解”；优化器会在 URDF 限位内找近似解。
-
-不要从 temp/external-retargeting-snapshot 或 third_party/external-retargeting-snapshot 加载 active analytical code。
-先检查 git status、当前 YAML 和 manus_l20_retargeting.__file__。
-
+项目：ROS 2 MANUS -> LinkerHand L20 双手遥操作
+唯一 layout：l20_native_25
+输入：一套 wrist + thumb 4 点 + 四指各 5 点的 25 点骨架
+几何：MANUS 方向 + L20 URDF 固定骨长 + 掌心相似注册
+IK：Pinocchio FK/Jacobian + NLopt LD_SLSQP 解析梯度
+分区：split_thumb_optimizer=true，拇指和四指分开求解后合并 qpos
+滤波：thumb alpha=0.15，long fingers alpha=0.10
+输出：canonical uint8[20]，adapter 交换 thumb roll/yaw SDK slots
+安全：command bounds/slew、0.30 s MANUS watchdog、/l20/estop
+触觉：L20 force -> MANUS vibration，可选
+导纳：实验性、默认关闭，当前存在关闭语义和 offset 生命周期风险
+.mcal：只由 MANUS SDK 加载，retarget 不解析，不自动提取人体骨长
+正式入口：scripts/doctor.sh、build.sh、test.sh、run.sh
 ```
-
-## 20. 触觉反馈模块
-
-触觉模块只在硬件 launch 设置 `enable_haptics:=true` 时启动，默认不会改变原有
-运动控制链：
-
-```text
-L20 tactile CAN query (0x20 through 0x23)
-  -> manus_l20_tactile_source
-  -> /manus_l20_haptics/{side}/force (FingerForce)
-  -> manus_l20_haptic_feedback
-  -> /manus_glove_1/vibration_cmd (left) or /manus_glove_0/vibration_cmd (right)
-  -> manus_data_publisher
-  -> MANUS five-finger vibration
-```
-
-新增包和职责：
-
-```text
-manus_l20_haptics_msgs
-  -> FingerForce: 法向力、切向力、切向方向、接近量、valid
-manus_l20_haptics
-  -> tactile_source_node: 通过 vendor/l20_sdk 读取 L20 触觉查询帧
-  -> haptic_feedback_node: 法向力归一化、阈值、attack/release 低通、五指映射
-```
-
-触觉查询使用 `hand_joint=L20`，和实际运动 driver 使用同一 L20 SDK 协议。`read_mode=auto`
-会根据 SDK 的触觉类型选择矩阵或标量压力协议；矩阵传感器下每根手指的矩阵取最大
-有效单元作为接触力。矩阵查询默认 20 Hz、单次请求间隔 5 ms，以降低触觉延迟；若
-现场出现 CAN 争用或运动控制抖动，再把 `tactile_rate_hz` 调低。`normal_force` 默认
-按 100.0 满幅归一化，触觉映射使用零阈值、接触强度下限 0.10、线性强度、立即上升和
-立即释放，具体参数在
-`src/manus-l20-haptics/config/` 中调整。
-
-MANUS 发布器的公共 topic 编号固定为右手 `manus_glove_0`、左手
-`manus_glove_1`，不依赖手套发现顺序；振动回调使用真实 SDK glove ID 调用
-`CoreSdk_VibrateFingersForGlove()`。发布器退出时会发送五指零振动。
-
-触觉单独 smoke test：
-
-```bash
-ros2 launch manus_l20_haptics manus_l20_haptics.launch.py \
-  hand_side:=left can:=can0 glove_id:=1 mock:=true
-ros2 topic echo /manus_l20_haptics/force
-ros2 topic echo /manus_glove_1/vibration_cmd
-```
-
-完整左手真机启动：
-
-```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
-  side:=left manus_layout:=l20_native_25 enable_l20_hardware:=true \
-  enable_haptics:=true l20_can:=can0 debug_thumb_command:=false
-```
-
-触觉源和 L20 运动驱动会并行访问同一 SocketCAN 接口。若现场出现查询延迟或
-运动控制抖动，先将 `tactile_rate_hz` 降到 5，再分别检查两条 CAN 数据流；不要
-把触觉查询塞入 60 Hz 运动控制回调。

@@ -49,3 +49,6 @@ src/l20_description/meshes/
 *.bak
 *.log
 log.txt
+
+# Local machine configuration
+.env

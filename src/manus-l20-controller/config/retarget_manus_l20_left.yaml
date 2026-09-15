@@ -114,3 +114,17 @@ retarget:
   # normal to the palm: +X rotates the cyan skeleton counterclockwise in the
   # palm view, correcting the observed clockwise offset against L20 FK.
   mediapipe_rotation: {x: 9.05, y: -15.0, z: 0.0}
+  # Optional per-finger tactile admittance controller. The launch argument
+  # enable_force_control must also be true to activate this block.
+  force_control:
+    enabled: false
+    target_force: {thumb: 20.0, index: 20.0, middle: 20.0, ring: 20.0, pinky: 20.0}
+    max_force: {thumb: 40.0, index: 40.0, middle: 40.0, ring: 40.0, pinky: 40.0}
+    force_deadband: 3.0
+    admittance_gain: 0.002
+    max_open_velocity: 0.10
+    max_close_velocity: 0.05
+    max_compliance_offset: {thumb: 0.10, index: 0.10, middle: 0.10, ring: 0.10, pinky: 0.10}
+    force_filter_alpha: 0.35
+    force_timeout_sec: 0.25
+    position_weight: 1.0

@@ -37,10 +37,7 @@ The publisher also needs MANUS Core and connected gloves.
 Use the workspace calibration UI:
 
 ```bash
-cd /home/huangzizhe/work/manus-l20-teleop
-source tools/setup_xr_env.sh
-colcon build --packages-select manus_ros2_msgs manus_ros2 --symlink-install
-source install/setup.bash
+./scripts/build.sh --packages-select manus_ros2_msgs manus_ros2
 ./tools/run_calibration_ui.sh
 ```
 

@@ -12,14 +12,10 @@ from launch_ros.substitutions import FindPackageShare
 def generate_launch_description() -> LaunchDescription:
     controller_share = FindPackageShare("manus_l20_controller")
     l20_description_share = FindPackageShare("l20_description")
-    project_root = EnvironmentVariable(
-        "MANUS_L20_ROOT", default_value="/home/huangzizhe/work/manus-l20-teleop"
-    )
+    manus_package_share = FindPackageShare("manus_ros2")
     manus_calibration_root = EnvironmentVariable(
         "MANUS_CALIBRATION_DIR",
-        default_value=PathJoinSubstitution(
-            [project_root, "src", "input_devices", "manus_input", "manus_ros2", "calibration"]
-        ),
+        default_value=PathJoinSubstitution([manus_package_share, "calibration"]),
     )
     left_calibration_default = EnvironmentVariable(
         "MANUS_LEFT_CALIBRATION",
@@ -114,9 +110,9 @@ def generate_launch_description() -> LaunchDescription:
             "right_calibration_path",
             default_value=right_calibration_default,
         ),
-        DeclareLaunchArgument("mujoco_pythonpath", default_value=EnvironmentVariable("MUJOCO_PYTHONPATH", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages")),
-        DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages/cmeel.prefix")),
-        DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="/home/huangzizhe/.conda/envs/xr/lib/python3.10/site-packages")),
+        DeclareLaunchArgument("mujoco_pythonpath", default_value=EnvironmentVariable("MUJOCO_PYTHONPATH", default_value="")),
+        DeclareLaunchArgument("pin_cmeel_prefix", default_value=EnvironmentVariable("PIN_CMEEL_PREFIX", default_value="")),
+        DeclareLaunchArgument("conda_retarget_site", default_value=EnvironmentVariable("CONDA_RETARGET_SITE", default_value="")),
         Node(
             package="manus_ros2", executable="manus_data_publisher", name="manus_data_publisher",
             output="screen", emulate_tty=True,

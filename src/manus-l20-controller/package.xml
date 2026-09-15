@@ -14,6 +14,7 @@
   <depend>std_msgs</depend>
   <depend>sensor_msgs</depend>
   <depend>manus_ros2_msgs</depend>
+  <depend>manus_l20_haptics_msgs</depend>
 
   <!-- MANUS-L20 retargeting dependency -->
   <exec_depend>manus_l20_retargeting</exec_depend>

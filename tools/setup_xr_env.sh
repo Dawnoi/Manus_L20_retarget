@@ -7,6 +7,15 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
 fi
 
 workspace_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+if [[ -f "$workspace_root/.env" ]]; then
+  set -a
+  # .env is an optional, local shell-compatible configuration file.
+  # shellcheck disable=SC1091
+  source "$workspace_root/.env"
+  set +a
+fi
+
 xr_prefix="${XR_CONDA_PREFIX:-$HOME/.conda/envs/xr}"
 
 if [[ ! -x "$xr_prefix/bin/python" ]]; then
@@ -17,7 +26,7 @@ fi
 
 if command -v conda >/dev/null 2>&1; then
   eval "$(conda shell.bash hook)"
-  conda activate xr
+  conda activate "$xr_prefix"
 else
   echo "当前 shell 没有 conda 命令，无法激活 xr。" >&2
   return 1
@@ -30,16 +39,19 @@ if [[ -f "$workspace_root/install/setup.bash" &&
 fi
 
 export XR_CONDA_PREFIX="$xr_prefix"
-export CONDA_RETARGET_SITE="$xr_prefix/lib/python3.10/site-packages"
-export PIN_CMEEL_PREFIX="$CONDA_RETARGET_SITE/cmeel.prefix"
+export CONDA_RETARGET_SITE="${CONDA_RETARGET_SITE:-$xr_prefix/lib/python3.10/site-packages}"
+export PIN_CMEEL_PREFIX="${PIN_CMEEL_PREFIX:-$CONDA_RETARGET_SITE/cmeel.prefix}"
 export PYTHONNOUSERSITE=1
 export PYTHONPATH="$PIN_CMEEL_PREFIX/lib/python3.10/site-packages:$CONDA_RETARGET_SITE:${PYTHONPATH:-}"
 export LD_LIBRARY_PATH="$PIN_CMEEL_PREFIX/lib:$PIN_CMEEL_PREFIX/lib64:$xr_prefix/lib:${LD_LIBRARY_PATH:-}"
-export MUJOCO_PYTHONPATH="$CONDA_RETARGET_SITE"
+export MUJOCO_PYTHONPATH="${MUJOCO_PYTHONPATH:-$CONDA_RETARGET_SITE}"
 export MANUS_L20_ROOT="$workspace_root"
-export L20_SDK_ROOT="$workspace_root/vendor/l20_sdk"
-export L20_LEFT_URDF="$workspace_root/src/l20_description/urdf/linkerhand_L20v10.1_left.urdf"
+export L20_SDK_ROOT="${L20_SDK_ROOT:-$workspace_root/vendor/l20_sdk}"
+export L20_LEFT_URDF="${L20_LEFT_URDF:-$workspace_root/src/l20_description/urdf/linkerhand_L20v10.1_left.urdf}"
 export L20_RIGHT_URDF="${L20_RIGHT_URDF:-$workspace_root/src/l20_description/urdf/linkerhand_L20v10.1_right.urdf}"
+export MANUS_CALIBRATION_DIR="${MANUS_CALIBRATION_DIR:-$workspace_root/src/input_devices/manus_input/manus_ros2/calibration}"
+export MANUS_LEFT_CALIBRATION="${MANUS_LEFT_CALIBRATION:-$MANUS_CALIBRATION_DIR/Calibration_left.mcal}"
+export MANUS_RIGHT_CALIBRATION="${MANUS_RIGHT_CALIBRATION:-$MANUS_CALIBRATION_DIR/Calibration_right.mcal}"
 
 "$xr_prefix/bin/python" - <<'PY'
 import importlib.util

@@ -104,6 +104,7 @@ class PartitionedFingerOptimizer:
         self,
         native_keypoints: np.ndarray,
         last_qpos: Optional[np.ndarray] = None,
+        dynamic_position_weight: float = 0.0,
     ) -> np.ndarray:
         """Solve a single canonical 25-point target in partitioned mode.
 
@@ -122,7 +123,11 @@ class PartitionedFingerOptimizer:
         long_solver = getattr(self.long_optimizer, "solve_native25", None)
         if long_solver is None:
             raise TypeError("native-25 layout requires AdaptiveOptimizerAnalytical")
-        long_qpos = long_solver(native_values, last_qpos=thumb_qpos)
+        long_qpos = long_solver(
+            native_values,
+            last_qpos=thumb_qpos,
+            dynamic_position_weight=dynamic_position_weight,
+        )
         merged = np.asarray(thumb_qpos, dtype=np.float64).copy()
         merged[self.long_qpos_indices] = long_qpos[self.long_qpos_indices]
         self.last_qpos = merged.copy()

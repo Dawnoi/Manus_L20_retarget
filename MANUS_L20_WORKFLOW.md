@@ -14,16 +14,28 @@ MANUS SDK -> manus_ros2 -> ManusGlove/raw_nodes
 ## Build
 
 ```bash
-cd /home/huangzizhe/work/manus-l20-teleop
-source tools/setup_xr_env.sh
-colcon build --symlink-install
-source install/setup.bash
+./scripts/build.sh
 ```
 
 `tools/setup_xr_env.sh` activates the `xr` Conda environment, sources ROS
 Humble, and provides NumPy, SciPy, MuJoCo, NLopt, Pinocchio and PyYAML. The
 workspace itself provides `manus_l20_retargeting`; no external retargeting
 checkout is required.
+
+Before building, run the read-only environment check from the repository root:
+
+```bash
+./scripts/doctor.sh sim
+```
+
+For the physical L20 and tactile path, use:
+
+```bash
+./scripts/doctor.sh hardware can0
+```
+
+The hardware check verifies the local SDK, ROS packages and CAN interface but
+does not change CAN state or move the hand.
 
 ## Required Runtime Pieces
 
@@ -56,7 +68,7 @@ require CAN, `l20_driver`, or the SDK adapter.
 Left hand:
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
+./scripts/run.sh sim \
   side:=left \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
@@ -65,7 +77,7 @@ ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
 Right hand:
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
+./scripts/run.sh sim \
   side:=right \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
@@ -78,7 +90,7 @@ four long fingers use the L20 command mapping. MuJoCo never sends CAN.
 Both hands can be started together with the same launch file:
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_mujoco.launch.py \
+./scripts/run.sh sim \
   side:=both \
   manus_layout:=l20_native_25 \
   thumb_sim_mode:=angles
@@ -96,7 +108,7 @@ fixed, the MANUS skeleton is valid, and the software e-stop is available.
 Left hand:
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+./scripts/run.sh hardware \
   side:=left \
   manus_layout:=l20_native_25 \
   enable_l20_hardware:=true \
@@ -111,7 +123,7 @@ Use `l20_left_can:=...` and `l20_right_can:=...` when the hands use separate
 CAN interfaces.
 
 ```bash
-ros2 launch manus_l20_bringup manus_l20_hybrid_hardware.launch.py \
+./scripts/run.sh hardware \
   side:=both \
   manus_layout:=l20_native_25 \
   enable_l20_hardware:=true \
